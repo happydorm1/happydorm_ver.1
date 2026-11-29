@@ -139,7 +139,7 @@ export interface LoanBase {
   principal_rounding?: "ROUND" | "ROUNDDOWN" | "ROUNDDOWN10";
   grace_principal_payments?: { due_date: string; amount: number }[];
   first_interest_date?: string | null;
-  interest_adjustments?: { due_date: string; interest: number; reason?: string }[] | null;
+  interest_adjustments?: { due_date: string; principal?: number | null; interest?: number | null; reason?: string }[] | null;
 }
 export interface LoanCreate extends LoanBase { initial_rate: RateInput }
 export interface Loan extends LoanBase {

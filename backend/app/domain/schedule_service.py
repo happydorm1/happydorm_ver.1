@@ -31,24 +31,44 @@ class ScheduleGenerationError(Exception):
 
 def apply_interest_adjustments(rows: list, adjustments: list | None) -> None:
     """
-    회차 이자 조정(2026-11-29) — 기존 엑셀의 예외 금액을 그대로 이관하기 위해, 그 상환일에 실제로 받는 이자 합계를
-    지정 금액으로 맞춘다. 연말 분리 등으로 한 상환일에 행이 여럿이면 마지막(청구) 행에서 차액을 더하거나 뺀다.
-    원금·잔액은 건드리지 않는다. 최초 원리금 테이블(V1)에만 적용(금리변동 등으로 다시 계산되는 회차에는 적용하지 않음).
+    회차 조정(2026-11-29) — 기존 엑셀의 예외 금액(수기 보정 등)을 그대로 이관하기 위해 그 상환일의 원금·이자를 지정 금액으로 맞춘다.
+    · 이자: 그 상환일에 실제로 받는 이자 합계 — 연말 분리 등으로 행이 여럿이면 마지막(청구) 행에서 차액을 더하거나 뺀다.
+    · 원금: 그 상환일의 원금 — 차액만큼 이후 행의 잔액이 함께 바뀐다(이자는 다시 계산하지 않음 = 엑셀과 같게).
+      원금 합계가 배정액과 같아야 하므로, 다른 회차에서 반대로 맞춘 조정이 함께 있어야 한다.
+    최초 원리금 테이블(V1)에만 적용(금리변동 등으로 다시 계산되는 회차에는 적용하지 않음).
     """
-    for a in adjustments or []:
+    for a in sorted(adjustments or [], key=lambda x: x["due_date"]):
         d = date.fromisoformat(a["due_date"])
         billed = [r for r in rows if r.due_date == d and r.row_type != "YEAR_END_SPLIT_MEMO"]
         if not billed:
-            raise ScheduleGenerationError(f"회차 이자 조정의 상환일 {d}이(가) 원리금 테이블에 없습니다.")
-        delta = int(a["interest"]) - sum(r.interest_amount for r in billed)
+            raise ScheduleGenerationError(f"회차 조정의 상환일 {d}이(가) 원리금 테이블에 없습니다.")
         last = billed[-1]
-        if last.interest_amount + delta < 0:
-            raise ScheduleGenerationError(f"회차 이자 조정({d}, {int(a['interest']):,}원)이 연말 분리된 앞 구간 이자보다 작습니다.")
-        if delta:
-            last.interest_amount += delta
-            note = f"이자 조정 {delta:+,}원(기존 엑셀)"
+        notes = []
+        if a.get("interest") is not None:
+            delta = int(a["interest"]) - sum(r.interest_amount for r in billed)
+            if last.interest_amount + delta < 0:
+                raise ScheduleGenerationError(f"회차 조정({d}, 이자 {int(a['interest']):,}원)이 연말 분리된 앞 구간 이자보다 작습니다.")
+            if delta:
+                last.interest_amount += delta
+                notes.append(f"이자 조정 {delta:+,}원")
+        if a.get("principal") is not None:
+            delta = int(a["principal"]) - sum(r.principal_amount for r in billed)
+            if delta:
+                if last.principal_amount + delta < 0:
+                    raise ScheduleGenerationError(f"회차 조정({d}, 원금 {int(a['principal']):,}원)이 음수가 됩니다.")
+                last.principal_amount += delta
+                hit = False
+                for r in rows:                         # 이 행부터 뒤의 잔액을 차액만큼 옮긴다
+                    if r is last:
+                        r.balance_after -= delta
+                        hit = True
+                    elif hit:
+                        r.balance_before -= delta
+                        r.balance_after -= delta
+                notes.append(f"원금 조정 {delta:+,}원")
+        if notes:
+            note = " · ".join(notes) + "(기존 엑셀)"
             last.remark = f"{last.remark} · {note}" if last.remark else note
-
 
 def _months_per_period(db: Session, repay_cycle_code_id: uuid.UUID) -> int:
     code = db.get(Code, repay_cycle_code_id)

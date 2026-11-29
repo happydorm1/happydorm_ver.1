@@ -41,8 +41,9 @@ def interest_adjustments_json(items) -> list | None:
     if not items:
         return None
     rows = [a if isinstance(a, dict) else a.model_dump() for a in items]
-    return [{"due_date": str(a["due_date"]), "interest": int(a["interest"]), "reason": a.get("reason") or ""}
-            for a in sorted(rows, key=lambda a: str(a["due_date"]))]
+    num = lambda x: None if x is None else int(x)  # noqa: E731
+    return [{"due_date": str(a["due_date"]), "principal": num(a.get("principal")), "interest": num(a.get("interest")),
+             "reason": a.get("reason") or ""} for a in sorted(rows, key=lambda a: str(a["due_date"]))]
 
 
 def _loan_query():

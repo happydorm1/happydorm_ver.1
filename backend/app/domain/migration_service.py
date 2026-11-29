@@ -51,8 +51,9 @@ SHEETS = {
              ("실제납부 원금(원)*", "미납이면 0"), ("실제납부 이자(원)*", "미납이면 0"), ("실제납부일", "비우면 상환예정일")],
     "거치중원금상환": [("차입금코드*", "거치기간 중 원금을 갚은(갚을) 차입금"), ("상환예정일*", "거치기간의 이자 납입일(월말) — 예) 2018-11-30"),
                 ("원금상환액(원)*", "그날 갚는 원금 — 이후 이자는 줄어든 잔액으로 계산")],
-    "이자조정": [("차입금코드*", "기존 엑셀과 이자가 몇 원 다른 회차(엑셀 기준으로 상환 중인 예외)"), ("상환예정일*", "원리금 테이블의 상환예정일"),
-             ("이자(원)*", "그 상환일에 받는 이자 합계(기존 엑셀 금액)"), ("사유", "예) 기존 엑셀 연말 미분리 계산")],
+    "회차조정": [("차입금코드*", "기존 엑셀과 몇 원 다른 회차(엑셀 기준으로 상환 중인 예외)"), ("상환예정일*", "원리금 테이블의 상환예정일"),
+             ("원금(원)", "그 상환일에 갚는 원금(기존 엑셀 금액) — 다르지 않으면 비움. 원금을 바꾸면 같은 금액만큼 다른 회차에서 반대로 맞춰 합계가 배정액과 같아야 합니다"),
+             ("이자(원)", "그 상환일에 받는 이자 합계(기존 엑셀 금액) — 다르지 않으면 비움"), ("사유", "예) 기존 엑셀 수기 보정")],
 }
 GUIDE = [
     "기존 차입금 일괄 이관 양식",
@@ -67,8 +68,8 @@ GUIDE = [
     "5-1. 거치기간 중 원금상환(사원총회 협의로 건설 사업비 잔여액 상환 등)은 '거치중원금상환' 시트에 적습니다.",
     "   거치기간의 이자 납입일(상환예정일)에 원금을 함께 갚고, 상환기간 회차당 원금은 그대로라 잔액이 먼저 끝나면 만기가 앞당겨집니다.",
     "5-2. 지급일과 상환일이 너무 가까워 첫 이자를 그다음 상환일에 합쳐 받았으면 '차입금' 시트 맨 끝 '첫이자납입일'에 그 날짜를 적습니다.",
-    "5-3. 기존 엑셀이 계산 방식 차이로 몇 원 다르지만 엑셀 기준으로 상환 중이면 '이자조정' 시트에 그 회차의 이자(엑셀 금액)를 적습니다.",
-    "   최초 원리금 테이블에서 그 상환일의 이자만 맞춥니다(원금·잔액은 그대로).",
+    "5-3. 기존 엑셀이 수기 보정·계산 방식 차이로 몇 원 다르지만 엑셀 기준으로 상환 중이면 '회차조정' 시트에 그 회차의 원금·이자(엑셀 금액)를 적습니다.",
+    "   최초 원리금 테이블에서 그 상환일의 금액만 맞춥니다. 원금을 바꾸면 이후 잔액도 따라 바뀌고, 원금 합계는 배정액과 같아야 합니다(예전 '이자조정' 시트도 읽습니다).",
     "6. 상환유예·조기상환·가속상환·대환은 일괄 대상이 아닙니다. 이관 뒤 '이벤트 관리'에서 발생 순서대로 등록하세요.",
     "7. 화면에서 '검사'를 누르면 실제로 등록·계산까지 해 본 뒤 되돌립니다. 오류가 없을 때만 '이관 실행'이 됩니다(전부 반영 또는 전혀 반영 안 함).",
     "8. 이관 후 '이관 대조표'를 내려받아 기존 엑셀의 잔여원금·다음 상환액과 맞춰 보세요.",
@@ -76,7 +77,7 @@ GUIDE = [
 HEAD_FILL = PatternFill("solid", fgColor="0F2A4D")
 # 이관 양식 '기숙사' 시트 사업유형 목록(2026-11-29 요청) — 늘어나면 여기에 추가
 PROJECT_TYPES = ["행복기숙사(연합)", "행복기숙사(사립)", "에듀21", "기숙사형 청년주택"]   # 차입금 등록 화면 '기숙사 추가' 창과 같게
-OPTIONAL_HEADS = {"원금상환종료일", "원금끝수처리", "첫이자납입일"}   # 나중에 추가한 칸 — 예전 양식 파일에 없어도 된다
+OPTIONAL_HEADS = {"원금상환종료일", "원금끝수처리", "첫이자납입일", "원금(원)"}   # 나중에 추가한 칸 — 예전 양식 파일에 없어도 된다
 
 
 def build_template(db: Session) -> bytes:
@@ -196,11 +197,15 @@ def _rate(v):
 
 
 def _rows(wb, sheet, issues: Issues) -> list[tuple[int, dict]]:
-    if sheet not in wb.sheetnames:
+    if sheet == "회차조정" and sheet not in wb.sheetnames and "이자조정" in wb.sheetnames:
+        sheet_src = "이자조정"            # 2026-11-29 양식(이자만) — 칸 이름이 같아 그대로 읽는다
+    else:
+        sheet_src = sheet
+    if sheet_src not in wb.sheetnames:
         if sheet in ("기숙사", "차입금"):
             issues.err(sheet, None, None, f"'{sheet}' 시트가 없습니다. 이관 양식을 내려받아 쓰세요.")
         return []
-    ws = wb[sheet]
+    ws = wb[sheet_src]
     heads = [_text(c.value).rstrip("*").strip() for c in ws[1]]
     want = [h.rstrip("*") for h, _ in SHEETS[sheet]]
     missing = [h for h in want if h not in heads and h not in OPTIONAL_HEADS]
@@ -427,24 +432,27 @@ def _parse(db: Session, content: bytes, issues: Issues) -> dict:
         grace_pay.append(item)
 
     adjusts = []
-    for r, v in _rows(wb, "이자조정", issues):
-        if not _need(issues, "이자조정", r, v, "차입금코드", "상환예정일", "이자(원)"):
+    for r, v in _rows(wb, "회차조정", issues):
+        if not _need(issues, "회차조정", r, v, "차입금코드", "상환예정일"):
             continue
         code = _text(v["차입금코드"])
         if code not in loan_codes:
-            issues.err("이자조정", r, "차입금코드", f"'차입금' 시트에 없는 차입금코드입니다: {code}")
+            issues.err("회차조정", r, "차입금코드", f"'차입금' 시트에 없는 차입금코드입니다: {code}")
             continue
         try:
-            item = {"row": r, "code": code, "due": _date(v["상환예정일"]), "interest": _int(v["이자(원)"]),
-                    "reason": _text(v["사유"])}
+            item = {"row": r, "code": code, "due": _date(v["상환예정일"]), "principal": _int(v.get("원금(원)")),
+                    "interest": _int(v["이자(원)"]), "reason": _text(v["사유"])}
         except ValueError as e:
-            issues.err("이자조정", r, None, str(e))
+            issues.err("회차조정", r, None, str(e))
             continue
-        if item["interest"] is None or item["interest"] < 0:
-            issues.err("이자조정", r, "이자(원)", "0 이상의 금액을 적으세요.")
+        if item["principal"] is None and item["interest"] is None:
+            issues.err("회차조정", r, "이자(원)", "원금(원)·이자(원) 중 하나 이상 적으세요.")
+            continue
+        if (item["principal"] or 0) < 0 or (item["interest"] or 0) < 0:
+            issues.err("회차조정", r, None, "금액은 음수일 수 없습니다.")
             continue
         if any(x["code"] == code and x["due"] == item["due"] for x in adjusts):
-            issues.err("이자조정", r, "상환예정일", "같은 차입금·상환예정일이 두 번 적혀 있습니다.")
+            issues.err("회차조정", r, "상환예정일", "같은 차입금·상환예정일이 두 번 적혀 있습니다.")
             continue
         adjusts.append(item)
     return {"dorms": dorms, "loans": loans, "rates": rates, "excepts": excepts, "grace_pay": grace_pay, "adjusts": adjusts}
@@ -531,8 +539,8 @@ def _run(db: Session, data: dict, *, cutoff: date, mark_paid: bool, user: User, 
         loan.first_interest_date = it.get("first_int")
         adj = sorted(adj_by.get(it["code"], []), key=lambda x: x["due"])
         if adj:
-            loan.interest_adjustments = [{"due_date": x["due"].isoformat(), "interest": x["interest"], "reason": x["reason"]}
-                                         for x in adj]
+            loan.interest_adjustments = [{"due_date": x["due"].isoformat(), "principal": x["principal"], "interest": x["interest"],
+                                          "reason": x["reason"]} for x in adj]
             stats["interest_adjustments"] = stats.get("interest_adjustments", 0) + len(adj)
         db.add(loan)
         db.flush()

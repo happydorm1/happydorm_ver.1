@@ -52,10 +52,17 @@ def check_grace_payments(payments, grace_start, grace_end, assigned_amount) -> N
 
 
 class InterestAdjustment(BaseModel):
-    """회차 이자 조정 1건 — 기존 엑셀의 예외 금액을 그대로 이관할 때(2026-11-29). 그 상환일의 이자 합계를 이 금액으로."""
+    """회차 조정 1건 — 기존 엑셀의 예외 금액을 그대로 이관할 때(2026-11-29). 그 상환일의 원금·이자를 이 금액으로(비우면 그대로)."""
     due_date: date
-    interest: int = Field(..., ge=0)
+    principal: int | None = Field(default=None, ge=0)
+    interest: int | None = Field(default=None, ge=0)
     reason: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def _one(self):
+        if self.principal is None and self.interest is None:
+            raise ValueError("회차 조정은 원금·이자 중 하나 이상 적어야 합니다.")
+        return self
 
 
 def check_interest_adjustments(items) -> None:

@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tests.test_phase6_deferral import _admin_headers, client  # noqa: E402
 
 
-def _make(h, *, amount, assigned, ge, pstart, irnd="ROUND", first=None, adjust=None):
+def _make(h, *, amount, assigned, ge, pstart, irnd="ROUND", first=None, adjust=None, rate="1.57200"):
     run = uuid.uuid4().hex[:8]
     code = lambda g, c: next(x for x in client.get("/api/v1/reference/codes", params={"group_code": g}, headers=h).json() if x["code"] == c)  # noqa: E731
     fund = next(f for f in client.get("/api/v1/reference/funds", headers=h).json() if f["fund_name"] == "주택도시기금")
@@ -25,7 +25,7 @@ def _make(h, *, amount, assigned, ge, pstart, irnd="ROUND", first=None, adjust=N
         "repay_cycle_code_id": code("REPAY_CYCLE", "SEMIANNUAL")["id"], "repay_method_code_id": code("REPAY_METHOD", "EQUAL_PAYMENT")["id"],
         "grace_start_date": assigned, "grace_end_date": ge, "principal_repay_start_date": pstart, "repay_period_months": 324,
         "first_interest_date": first, "interest_adjustments": adjust or [],
-        "initial_rate": {"effective_start_date": assigned, "annual_rate": "1.57200"}}, headers=h)
+        "initial_rate": {"effective_start_date": assigned, "annual_rate": rate}}, headers=h)
     return r
 
 
@@ -87,7 +87,8 @@ def test_migration_first_interest_and_adjust_sheet():
     from tests.test_phase19_migration import _book, _find_loan, _loan_row, _send, _template
     h = admin_headers()
     wb = _template(h)
-    assert "이자조정" in wb.sheetnames
+    assert "회차조정" in wb.sheetnames
+    assert [c.value for c in wb["회차조정"][1]] == ["차입금코드*", "상환예정일*", "원금(원)", "이자(원)", "사유"]
     heads = [c.value for c in wb["차입금"][1]]
     assert heads[-1] == "첫이자납입일"
     run = uuid.uuid4().hex[:6]
@@ -98,10 +99,38 @@ def test_migration_first_interest_and_adjust_sheet():
     from openpyxl import load_workbook
     import io
     wb2 = load_workbook(io.BytesIO(content))
-    wb2["이자조정"].append([f"IC-{run}", "2023-08-31", 1_234_567, "테스트"])
+    del wb2["회차조정"]                                    # 2026-11-29 양식('이자조정', 이자만)도 그대로 읽는다
+    old = wb2.create_sheet("이자조정")
+    old.append(["차입금코드*", "상환예정일*", "이자(원)*", "사유"])
+    old.append([f"IC-{run}", "2023-08-31", 1_234_567, "테스트"])
     buf = io.BytesIO(); wb2.save(buf)
     r = _send(h, buf.getvalue(), action="apply", mark_paid=False)
     assert r.status_code == 200, r.text
     loan = client.get(f"/api/v1/loans/{_find_loan(h, f'IC-{run}')['id']}", headers=h).json()
     assert loan["first_interest_date"] == "2023-08-31"
-    assert loan["interest_adjustments"] == [{"due_date": "2023-08-31", "interest": 1_234_567, "reason": "테스트"}]
+    assert loan["interest_adjustments"] == [{"due_date": "2023-08-31", "principal": None, "interest": 1_234_567, "reason": "테스트"}]
+
+
+def test_principal_adjustment_shifts_balances_between():
+    """부경 2014-11-18_주택: 엑셀 원금 수기 보정(2038-08-31 -1원, 2044-08-31 +1원) — 그 사이 잔액만 1원 옮기고 이자는 그대로."""
+    h = _admin_headers()
+    base = dict(amount=7_185_695_000, assigned="2014-11-28", ge="2017-08-31", pstart="2018-02-28")
+    def mk(adjust=None):
+        r = _make(h, **base, adjust=adjust)
+        r = client.post(f"/api/v1/loans/{r.json()['id']}/schedule/generate", headers=h)
+        return r.json()
+    # 엑셀(금리 2.0%)과 맞추려고 금리만 바꾼 차입금
+    plain = mk()
+    pr = {x["due_date"]: x for x in plain["rows"] if x["row_type"] != "YEAR_END_SPLIT_MEMO"}
+    a, b = pr["2038-08-31"]["principal_amount"], pr["2044-08-31"]["principal_amount"]
+    v = mk([{"due_date": "2038-08-31", "principal": a - 1, "reason": "엑셀 -1"}, {"due_date": "2044-08-31", "principal": b + 1}])
+    assert v["status"] == "NORMAL", v["validation_errors"]
+    rows = {x["due_date"]: x for x in v["rows"] if x["row_type"] != "YEAR_END_SPLIT_MEMO"}
+    assert (rows["2038-08-31"]["principal_amount"], rows["2044-08-31"]["principal_amount"]) == (a - 1, b + 1)
+    assert rows["2041-02-28"]["balance_before"] == pr["2041-02-28"]["balance_before"] + 1         # 사이 구간 잔액 +1
+    assert rows["2044-08-31"]["balance_after"] == 0
+    assert [x["interest_amount"] for x in v["rows"]] == [x["interest_amount"] for x in plain["rows"]]
+    assert "원금 조정 -1원" in rows["2038-08-31"]["remark"]
+    # 한쪽만 바꾸면 원금 합계가 어긋나 '검토 필요'
+    bad = mk([{"due_date": "2038-08-31", "principal": a - 1}])
+    assert bad["status"] == "NEEDS_REVIEW"
