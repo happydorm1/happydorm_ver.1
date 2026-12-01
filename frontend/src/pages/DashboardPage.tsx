@@ -3,7 +3,6 @@ import { api } from "../api/client";
 import type { Dashboard, FilterOptions, Filters } from "../api/types";
 import { AlertPanels } from "../components/AlertPanels";
 import { AttentionPopup } from "../components/AttentionPopup";
-import { DormChart } from "../components/DormChart";
 import { FilterBar } from "../components/FilterBar";
 import { FundBreakdown } from "../components/FundBreakdown";
 import { KpiGrid } from "../components/KpiGrid";
@@ -68,8 +67,7 @@ export function DashboardPage({ asOf, canDownload }: { asOf: string; canDownload
             {loading && <span role="status">· 갱신 중…</span>}
           </div>
           <KpiGrid k={data.kpis} period={data.period} />
-          <LoanTable rows={data.loans} asOf={data.as_of} canDownload={canDownload} />
-          <DormChart rows={data.loans} />
+          <LoanTable rows={data.loans} asOf={data.as_of} canDownload={canDownload} chart />
           <AlertPanels a={data.alerts} notices={data.notices} canDownload={canDownload} onChanged={() => setReloadKey((k) => k + 1)} />
           {/* 위 알림 패널(금리변동·미납·확인필요, 3칸)과 같은 3칸 격자 → '미납|확인 필요' 경계와 '차트|재원별' 경계가 일치 */}
           <div className="grid gap-3 grid-cols-1 md:grid-cols-3 [&>*]:min-w-0">

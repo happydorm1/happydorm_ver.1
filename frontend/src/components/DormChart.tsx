@@ -69,13 +69,15 @@ const H = 240;        // 막대 영역 높이(px)
 const BAR = 28, SLOT = 34;  // 막대 폭, 막대 칸
 const MIN_GROUP_W = SLOT * 3 + 40;  // 기숙사 한 칸 최소 폭(막대 3개 + 여백). 화면이 넓으면 균등하게 넓힌다
 
-export function DormChart({ rows }: { rows: LoanRow[] }) {
+/** embedded: '차입금 현황' 카드 안에 들어갈 때(제목·테두리·표로 보기 없이 그래프만). onSelect: 기숙사 막대를 누르면 호출 */
+export function DormChart({ rows, embedded = false, onSelect }: { rows: LoanRow[]; embedded?: boolean; onSelect?: (dormitoryId: string) => void }) {
   const dorms = useMemo(() => buildDorms(rows), [rows]);
   const [hover, setHover] = useState<string | null>(null);
   const [asTable, setAsTable] = useState(false);
   const scroller = useRef<HTMLDivElement | null>(null);
   const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null);
   const [dragging, setDragging] = useState(false);
+  const justDragged = useRef(false);  // 끌기 직후의 클릭은 막대 선택으로 보지 않는다
   const [viewW, setViewW] = useState(0);
 
   const top = niceMax(Math.max(...dorms.map((d) => d.assigned), 0));
@@ -110,12 +112,13 @@ export function DormChart({ rows }: { rows: LoanRow[] }) {
     const d = drag.current, el = scroller.current;
     if (!d || !el) return;
     const dx = e.clientX - d.x;
-    if (!d.moved && Math.abs(dx) > 4) { d.moved = true; setDragging(true); el.setPointerCapture(e.pointerId); }
+    if (!d.moved && Math.abs(dx) > 4) { d.moved = true; justDragged.current = true; setDragging(true); el.setPointerCapture(e.pointerId); }
     if (d.moved) el.scrollLeft = d.left - dx;
   };
   const onUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (drag.current?.moved && scroller.current?.hasPointerCapture(e.pointerId)) scroller.current.releasePointerCapture(e.pointerId);
     drag.current = null; setDragging(false);
+    setTimeout(() => { justDragged.current = false; }, 0);
   };
   const GROUP_W = Math.max(MIN_GROUP_W, dorms.length ? Math.floor(viewW / dorms.length) : MIN_GROUP_W);
   const overflow = viewW > 0 && dorms.length * GROUP_W > viewW + 1;
@@ -123,9 +126,9 @@ export function DormChart({ rows }: { rows: LoanRow[] }) {
 
   const title = "기숙사별 차입금 현황";
   return (
-    <section className="bg-surface border border-line rounded-xl p-4 min-w-0" aria-label={title}>
+    <section className={embedded ? "px-4 pt-3 pb-2 min-w-0 border-b border-line" : "bg-surface border border-line rounded-xl p-4 min-w-0"} aria-label={title}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3">
-        <h2 className="font-semibold text-sm">{title}</h2>
+        {!embedded && <h2 className="font-semibold text-sm">{title}</h2>}
         <ul className="flex flex-wrap gap-3 text-xs text-ink-2" aria-label="범례">
           {SERIES.map((s) => (
             <li key={s.key} className="flex items-center gap-1">
@@ -133,6 +136,7 @@ export function DormChart({ rows }: { rows: LoanRow[] }) {
             </li>
           ))}
         </ul>
+        {onSelect && <span className="text-xs text-ink-3">막대를 누르면 해당 기숙사의 차입금 목록이 열립니다</span>}
         <div className="ml-auto flex items-center gap-2">
           {overflow && !asTable && (
             <>
@@ -141,8 +145,8 @@ export function DormChart({ rows }: { rows: LoanRow[] }) {
               <button type="button" aria-label="오른쪽으로" onClick={() => nudge(1)} className="rounded-md border border-line px-2 py-1 text-xs hover:bg-surface-2">▶</button>
             </>
           )}
-          <button type="button" onClick={() => setAsTable((v) => !v)}
-            className="rounded-md border border-line px-2 py-1 text-xs hover:bg-surface-2">{asTable ? "차트로 보기" : "표로 보기"}</button>
+          {!embedded && <button type="button" onClick={() => setAsTable((v) => !v)}
+            className="rounded-md border border-line px-2 py-1 text-xs hover:bg-surface-2">{asTable ? "차트로 보기" : "표로 보기"}</button>}
         </div>
       </div>
 
@@ -206,9 +210,10 @@ export function DormChart({ rows }: { rows: LoanRow[] }) {
                 const dim = hover !== null && hover !== d.id;
                 const ratio = d.assigned ? Math.round((d.repaid / d.assigned) * 1000) / 10 : 0;
                 return (
-                  <div key={d.id} className="absolute top-0 transition-opacity" style={{ left: i * GROUP_W, width: GROUP_W, opacity: dim ? 0.4 : 1 }}
+                  <div key={d.id} className={`absolute top-0 transition-opacity ${onSelect ? "cursor-pointer" : ""}`} style={{ left: i * GROUP_W, width: GROUP_W, opacity: dim ? 0.4 : 1 }}
                     onMouseEnter={() => setHover(d.id)} onMouseLeave={() => setHover(null)}
-                    title={`${d.name} (${d.school})\n차입금 ${won(d.assigned)}\n상환완료 ${won(d.repaid)} (${ratio}%)\n잔여원금 ${won(d.remaining)}\n차입금 ${d.count}건`}
+                    onClick={onSelect ? () => { if (!justDragged.current) onSelect(d.id); } : undefined}
+                    title={`${d.name} (${d.school})\n차입금 ${won(d.assigned)}\n상환완료 ${won(d.repaid)} (${ratio}%)\n잔여원금 ${won(d.remaining)}\n차입금 ${d.count}건${onSelect ? "\n(누르면 차입금 목록)" : ""}`}
                     aria-label={`${d.name}: 차입금 ${won(d.assigned)}, 상환완료 ${won(d.repaid)}, 잔여원금 ${won(d.remaining)}`}>
                     {/* 기숙사 칸 바탕 — 이웃 기숙사와 구분 */}
                     <div aria-hidden className={`absolute rounded-lg transition-colors ${hover === d.id ? "bg-surface-2" : "bg-surface-2/50"}`}

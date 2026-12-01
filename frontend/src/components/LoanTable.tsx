@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { LoanRow } from "../api/types";
 import { compactWon, won } from "../lib/format";
+import { DormChart } from "./DormChart";
 import { Button, Modal } from "./ui";
 
 const STATUS: Record<LoanRow["status"], string> = { ACTIVE: "진행중", CLOSED: "종료", REFINANCED_OUT: "대환종료" };
@@ -169,7 +170,8 @@ function DormLoansDialog({ d, onClose }: { d: DormRow; onClose: () => void }) {
   );
 }
 
-export function LoanTable({ rows, asOf, canDownload, title = "차입금 현황" }: { rows: LoanRow[]; asOf: string; canDownload: boolean; title?: string }) {
+/** chart: 표 위에 기숙사별 그래프를 함께 보여준다(대시보드). 검색어는 그래프와 표에 함께 적용된다 */
+export function LoanTable({ rows, asOf, canDownload, title = "차입금 현황", chart = false }: { rows: LoanRow[]; asOf: string; canDownload: boolean; title?: string; chart?: boolean }) {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ key: DKey; dir: 1 | -1 }>({ key: "next_deadline", dir: 1 });
   const [limit, setLimit] = useState(PAGE);
@@ -207,6 +209,7 @@ export function LoanTable({ rows, asOf, canDownload, title = "차입금 현황" 
             className="rounded-md border border-line px-3 py-1.5 text-sm hover:bg-surface-2 disabled:opacity-40">Excel(CSV) 다운로드</button>
         )}
       </div>
+      {chart && <DormChart embedded rows={filtered.flatMap((d) => d.loans)} onSelect={(id) => openDorm(id)} />}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
