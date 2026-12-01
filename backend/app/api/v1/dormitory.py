@@ -37,7 +37,27 @@ def create_dormitory(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles(*WRITE_ROLES)),
 ):
-    dormitory = Dormitory(**payload.model_dump(), created_by=current_user.id)
+    acct = {k: (getattr(payload, k) or "").strip() for k in ("bank_name", "virtual_account", "account_holder")}
+    dormitory = Dormitory(**payload.model_dump(exclude={"bank_name", "virtual_account", "account_holder"}),
+                          created_by=current_user.id)
+    if acct["virtual_account"] or acct["bank_name"] or acct["account_holder"]:
+        # 입금계좌(선택) — 입금 식별정보에 저장, 예금주까지 있으면 안내문 입금계좌로도
+        from app.core.crypto import encrypt_str
+        from app.domain import deposit_service as dsvc
+        if acct["account_holder"] and not acct["virtual_account"]:
+            raise HTTPException(status_code=422, detail="예금주를 넣으려면 가상계좌번호도 넣어 주세요.")
+        if acct["virtual_account"] and not dsvc._acct(acct["virtual_account"]):
+            raise HTTPException(status_code=422, detail="가상계좌번호에 숫자가 없습니다.")
+        try:
+            dsvc.check_ident_conflict(db, None, acct["virtual_account"], None)
+        except dsvc.DepositError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        dormitory.bank_name = acct["bank_name"] or None
+        if acct["virtual_account"]:
+            dormitory.bank_virtual_account = encrypt_str(acct["virtual_account"])
+            if acct["account_holder"]:
+                dormitory.bank_account = encrypt_str(f"{acct['bank_name']} {acct['virtual_account']}".strip())
+                dormitory.account_holder = acct["account_holder"]
     db.add(dormitory)
     db.commit()
     db.refresh(dormitory)

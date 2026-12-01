@@ -1,13 +1,13 @@
 import type { FundSlice } from "../api/types";
 import { compactWon, won } from "../lib/format";
 
-/** 재원별 잔여원금 — 막대 길이 = 잔여원금, 회색 트랙 = 차입금(배정금액). 계열이 하나라 범례 없이 제목으로 설명한다. */
+/** 재원별 잔여원금 — 막대 길이 = 잔여원금, 회색 트랙 = 차입금. 계열이 하나라 범례 없이 제목으로 설명한다. */
 export function FundBreakdown({ data }: { data: FundSlice[] }) {
   const maxAssigned = Math.max(...data.map((d) => d.assigned), 1);
   return (
     <section className="bg-surface border border-line rounded-xl p-4 min-w-0" aria-label="재원별 잔여원금">
       <h2 className="font-semibold text-sm">재원별 잔여원금</h2>
-      <p className="text-xs text-ink-3 mb-3">막대: 잔여원금 · 회색 바탕: 차입금(배정금액)</p>
+      <p className="text-xs text-ink-3 mb-3">막대: 잔여원금 · 회색 바탕: 차입금</p>
       {data.length === 0 && <p className="text-sm text-ink-3">조건에 맞는 차입금이 없습니다.</p>}
       <ul className="space-y-4">
         {data.map((d) => {

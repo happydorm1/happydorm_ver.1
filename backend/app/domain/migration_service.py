@@ -24,6 +24,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.crypto import decrypt_str, encrypt_str
 from app.domain.rate_service import RateNotRegisteredError
 from app.domain.schedule_amounts import scheduled_by_due_date
 from app.domain.schedule_service import ScheduleGenerationError, generate_initial_schedule
@@ -36,7 +37,9 @@ from app.models.reference import Code, Fund
 # ---------- 양식 ----------
 SHEETS = {
     "기숙사": [("기숙사명*", "예) 가람관"), ("학교명*", "예) 가람대학교"), ("SPC명*", "예) 가람관(주) — 같은 이름이 있으면 그 SPC를 씀"),
-             ("사업유형", "목록에서 선택 — 행복기숙사(연합) / 행복기숙사(사립) / 에듀21 / 기숙사형 청년주택"), ("담당자 이메일", "재단 담당자 로그인 아이디(선택)")],
+             ("사업유형", "목록에서 선택 — 행복기숙사(연합) / 행복기숙사(사립) / 에듀21 / 기숙사형 청년주택"), ("담당자 이메일", "재단 담당자 로그인 아이디(선택)"),
+             ("은행", "입금계좌(선택) — 가상계좌 은행. 예) NH농협은행"), ("가상계좌번호", "입금계좌(선택) — 입금 확인·승인의 기숙사별 입금 식별정보에 저장(다른 기숙사와 겹치면 오류)"),
+             ("예금주", "입금계좌(선택) — 넣으면 이 기숙사 안내문의 입금계좌로도 씀(비우면 안내문 양식의 공통 계좌)")],
     "차입금": [("기숙사명*", "기숙사 시트 또는 이미 등록된 기숙사 이름"), ("학교명", "같은 이름의 기숙사가 여럿일 때 구분"),
              ("차입금코드*", "예) 2017-08-21_공자-00 (중복 불가)"), ("재원*", "목록에서 선택"), ("배정금액(원)*", "숫자"),
              ("배정일*", "YYYY-MM-DD"), ("금리유형*", "고정 / 변동"), ("상환주기*", "목록에서 선택"), ("상환방식*", "목록에서 선택"),
@@ -70,6 +73,8 @@ GUIDE = [
     "5-2. 지급일과 상환일이 너무 가까워 첫 이자를 그다음 상환일에 합쳐 받았으면 '차입금' 시트 맨 끝 '첫이자납입일'에 그 날짜를 적습니다.",
     "5-3. 기존 엑셀이 수기 보정·계산 방식 차이로 몇 원 다르지만 엑셀 기준으로 상환 중이면 '회차조정' 시트에 그 회차의 원금·이자(엑셀 금액)를 적습니다.",
     "   최초 원리금 테이블에서 그 상환일의 금액만 맞춥니다. 원금을 바꾸면 이후 잔액도 따라 바뀌고, 원금 합계는 배정액과 같아야 합니다(예전 '이자조정' 시트도 읽습니다).",
+    "5-4. '기숙사' 시트 맨 끝 은행·가상계좌번호·예금주는 선택입니다. 넣으면 기숙사별 입금 식별정보에 저장되고, 예금주까지 넣으면 안내문 입금계좌로도 씁니다.",
+    "   이미 등록된 기숙사는 비어 있는 칸만 채웁니다(다른 가상계좌번호가 있으면 오류).",
     "6. 상환유예·조기상환·가속상환·대환은 일괄 대상이 아닙니다. 이관 뒤 '이벤트 관리'에서 발생 순서대로 등록하세요.",
     "7. 화면에서 '검사'를 누르면 실제로 등록·계산까지 해 본 뒤 되돌립니다. 오류가 없을 때만 '이관 실행'이 됩니다(전부 반영 또는 전혀 반영 안 함).",
     "8. 이관 후 '이관 대조표'를 내려받아 기존 엑셀의 잔여원금·다음 상환액과 맞춰 보세요.",
@@ -77,7 +82,7 @@ GUIDE = [
 HEAD_FILL = PatternFill("solid", fgColor="0F2A4D")
 # 이관 양식 '기숙사' 시트 사업유형 목록(2026-11-29 요청) — 늘어나면 여기에 추가
 PROJECT_TYPES = ["행복기숙사(연합)", "행복기숙사(사립)", "에듀21", "기숙사형 청년주택"]   # 차입금 등록 화면 '기숙사 추가' 창과 같게
-OPTIONAL_HEADS = {"원금상환종료일", "원금끝수처리", "첫이자납입일", "원금(원)"}   # 나중에 추가한 칸 — 예전 양식 파일에 없어도 된다
+OPTIONAL_HEADS = {"원금상환종료일", "원금끝수처리", "첫이자납입일", "원금(원)", "은행", "가상계좌번호", "예금주"}   # 나중에 추가한 칸 — 예전 양식 파일에 없어도 된다
 
 
 def build_template(db: Session) -> bytes:
@@ -196,6 +201,24 @@ def _rate(v):
     return d.quantize(Decimal("0.00001"))
 
 
+def _set_dorm_account(dm: Dormitory, acct: dict) -> bool:
+    """기숙사 시트의 입금계좌(은행·가상계좌번호·예금주) — 비어 있는 칸만 채운다(이미 등록된 기숙사 보호). 바뀌면 True."""
+    if not acct.get("va"):
+        return False
+    changed = False
+    if not dm.bank_virtual_account:
+        dm.bank_virtual_account = encrypt_str(acct["va"])
+        changed = True
+    if acct.get("bank") and not dm.bank_name:
+        dm.bank_name = acct["bank"]
+        changed = True
+    if acct.get("holder") and not (dm.bank_account and dm.account_holder):
+        dm.bank_account = encrypt_str(f"{acct.get('bank') or ''} {acct['va']}".strip())
+        dm.account_holder = acct["holder"]
+        changed = True
+    return changed
+
+
 def _rows(wb, sheet, issues: Issues) -> list[tuple[int, dict]]:
     if sheet == "회차조정" and sheet not in wb.sheetnames and "이자조정" in wb.sheetnames:
         sheet_src = "이자조정"            # 2026-11-29 양식(이자만) — 칸 이름이 같아 그대로 읽는다
@@ -248,6 +271,7 @@ def _parse(db: Session, content: bytes, issues: Issues) -> dict:
 
     dorms, loans, rates, excepts = [], [], [], []
     seen_dorm = set()
+    seen_va: dict[str, int] = {}
     for r, v in _rows(wb, "기숙사", issues):
         if not _need(issues, "기숙사", r, v, "기숙사명", "학교명", "SPC명"):
             continue
@@ -265,8 +289,29 @@ def _parse(db: Session, content: bytes, issues: Issues) -> dict:
         ptype = _text(v["사업유형"])
         if ptype and ptype not in PROJECT_TYPES:
             issues.err("기숙사", r, "사업유형", f"목록에 없는 사업유형입니다: '{ptype}' — {' / '.join(PROJECT_TYPES)} 중에서 고르세요.")
+        acct = {"bank": _text(v.get("은행")) or None, "va": _text(v.get("가상계좌번호")) or None,
+                "holder": _text(v.get("예금주")) or None}
+        if acct["holder"] and not acct["va"]:
+            issues.err("기숙사", r, "예금주", "예금주를 넣으려면 가상계좌번호도 넣으세요.")
+        elif acct["va"]:
+            from app.domain import deposit_service as dsvc
+            digits = dsvc._acct(acct["va"])
+            if not digits:
+                issues.err("기숙사", r, "가상계좌번호", f"가상계좌번호에 숫자가 없습니다: '{acct['va']}'")
+            elif digits in seen_va:
+                issues.err("기숙사", r, "가상계좌번호", f"같은 가상계좌번호가 {seen_va[digits]}행에도 있습니다.")
+            else:
+                seen_va[digits] = r
+                same = db.execute(select(Dormitory).where(Dormitory.dormitory_name == key[0], Dormitory.school_name == key[1],
+                                                          Dormitory.is_deleted.is_(False))).scalars().first()
+                try:
+                    dsvc.check_ident_conflict(db, same.id if same else None, acct["va"], None)
+                except dsvc.DepositError as e:
+                    issues.err("기숙사", r, "가상계좌번호", str(e))
+                if same is not None and same.bank_virtual_account and dsvc._acct(decrypt_str(same.bank_virtual_account)) != digits:
+                    issues.err("기숙사", r, "가상계좌번호", "이미 등록된 기숙사에 다른 가상계좌번호가 있습니다 — 바꾸려면 '입금 확인·승인 › 기숙사별 입금 식별정보'에서 수정하세요.")
         dorms.append({"row": r, "name": key[0], "school": key[1], "spc": _text(v["SPC명"]),
-                      "project_type": _text(v["사업유형"]) or None, "manager": mgr})
+                      "project_type": _text(v["사업유형"]) or None, "manager": mgr, "acct": acct})
 
     seen_code = set()
     for r, v in _rows(wb, "차입금", issues):
@@ -483,6 +528,8 @@ def _run(db: Session, data: dict, *, cutoff: date, mark_paid: bool, user: User, 
         if key in dorm_by:
             stats["dorm_reused"] += 1
             issues.warn("기숙사", d["row"], "기숙사명", f"이미 등록된 기숙사라 그대로 씁니다: {d['name']} ({d['school']})")
+            if _set_dorm_account(dorm_by[key], d.get("acct") or {}):       # 비어 있던 입금계좌만 채움
+                stats["dorm_accounts"] = stats.get("dorm_accounts", 0) + 1
             continue
         spc = spcs.get(d["spc"])
         if spc is None:
@@ -493,6 +540,8 @@ def _run(db: Session, data: dict, *, cutoff: date, mark_paid: bool, user: User, 
             stats["spc_new"] += 1
         dm = Dormitory(dormitory_name=d["name"], school_name=d["school"], spc_id=spc.id, project_type=d["project_type"],
                        manager_user_id=d["manager"].id if d["manager"] else None, created_by=user.id)
+        if _set_dorm_account(dm, d.get("acct") or {}):
+            stats["dorm_accounts"] = stats.get("dorm_accounts", 0) + 1
         db.add(dm)
         db.flush()
         dorm_by[key] = dm

@@ -339,6 +339,7 @@ export interface Deposit {
 export interface DormIdent {
   id: string; dormitory_name: string; school_name: string | null; spc_name: string | null;
   virtual_account: string | null; virtual_account_masked: string | null; customer_key: string | null; payer_names: string[];
+  bank_name?: string | null;
 }
 export interface DepositList { items: Deposit[]; counts: Record<"PENDING" | "COMPLETED" | "EXCLUDED", number>; auto_approve_limit: number }
 export interface DepositUploadResult {

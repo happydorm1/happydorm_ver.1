@@ -78,7 +78,11 @@ class DormitoryBase(BaseModel):
 
 
 class DormitoryCreate(DormitoryBase):
-    pass
+    # 입금계좌(선택, 2026-11-29) — 알고 있으면 기숙사 등록 때 한 번에. 입금 식별정보(은행·가상계좌번호)에 저장되고,
+    # 예금주까지 넣으면 이 기숙사 안내문의 입금계좌로도 쓴다(비우면 안내문 양식의 공통 계좌)
+    bank_name: str | None = Field(default=None, max_length=50)
+    virtual_account: str | None = Field(default=None, max_length=60)
+    account_holder: str | None = Field(default=None, max_length=100)
 
 
 class DormitoryUpdate(BaseModel):

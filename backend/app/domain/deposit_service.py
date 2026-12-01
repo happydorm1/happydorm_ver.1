@@ -265,6 +265,23 @@ def _acct(v: str | None) -> str:
     return re.sub(r"\D", "", v or "")
 
 
+def check_ident_conflict(db: Session, dorm_id, virtual_account: str | None, customer_key: str | None) -> None:
+    """
+    다른 기숙사와 가상계좌번호·고객KEY가 겹치면 막는다 — 은행 입금내역(CMS)에는 은행 칸이 없고 가상계좌번호로만 기숙사를
+    알아보므로, 은행이 달라도 번호가 같으면 구분할 수 없다(번호만으로 중복 검사).
+    """
+    va = _acct(virtual_account or "")
+    ck = (customer_key or "").strip()
+    q = select(Dormitory).where(Dormitory.is_deleted.is_(False))
+    if dorm_id is not None:
+        q = q.where(Dormitory.id != dorm_id)
+    for o in db.execute(q).scalars():
+        if va and o.bank_virtual_account and _acct(decrypt_str(o.bank_virtual_account)) == va:
+            raise DepositError(f"가상계좌번호가 '{o.dormitory_name}'에 이미 등록돼 있습니다.")
+        if ck and o.bank_customer_key == ck:
+            raise DepositError(f"고객KEY가 '{o.dormitory_name}'에 이미 등록돼 있습니다.")
+
+
 def identify_dormitory(db: Session, dep: BankDeposit) -> Dormitory | None:
     """
     입금 → 기숙사. 가상계좌번호 → 고객KEY → 등록한 입금인명(별칭) → 기숙사·학교·SPC 이름 순으로 찾고, 한 곳으로 정해질 때만 돌려준다.

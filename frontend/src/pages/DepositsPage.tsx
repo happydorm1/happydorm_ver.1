@@ -5,6 +5,7 @@ import { Badge, Button, Card, Field, Loading, Modal, MoneyInput, Notice, PageHea
 import { won } from "../lib/format";
 import { canWrite } from "../lib/perm";
 import { go, href } from "../lib/router";
+import { BankDatalist } from "../lib/banks";
 
 type Tab = "PENDING" | "COMPLETED" | "EXCLUDED" | "ALL";
 // 이 사유가 있으면 '승인'으로 납부 기록을 만들 수 없다(금액·기록 확인 후 '수동 처리 완료')
@@ -264,12 +265,13 @@ function IdentsDialog({ writer, onClose, onSaved }: { writer: boolean; onClose: 
       {!data ? <Loading /> : (
         <div className="mt-3 max-h-[55vh] overflow-auto border border-line rounded-lg">
           <table className="w-full text-sm" aria-label="입금 식별정보">
-            <thead><tr className="text-xs text-ink-2 bg-surface-2 sticky top-0">{["기숙사", "가상계좌번호", "고객KEY", "입금인명", ""].map((h, i) =>
+            <thead><tr className="text-xs text-ink-2 bg-surface-2 sticky top-0">{["기숙사", "은행 · 가상계좌번호", "고객KEY", "입금인명", ""].map((h, i) =>
               <th key={i} scope="col" className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
             <tbody>{rows.map((d) => (
               <tr key={d.id} className="border-t border-line align-top">
                 <td className="px-3 py-2">{d.dormitory_name}<div className="text-[11px] text-ink-3">{[d.school_name, d.spc_name].filter(Boolean).join(" · ")}</div></td>
-                <td className="px-3 py-2 tabular whitespace-nowrap">{d.virtual_account_masked ?? <span className="text-ink-3">-</span>}</td>
+                <td className="px-3 py-2 tabular whitespace-nowrap">{d.virtual_account_masked ?? <span className="text-ink-3">-</span>}
+                  {d.bank_name && <div className="text-[11px] text-ink-3">{d.bank_name}</div>}</td>
                 <td className="px-3 py-2 tabular">{d.customer_key ?? <span className="text-ink-3">-</span>}</td>
                 <td className="px-3 py-2 text-xs">{d.payer_names.length ? d.payer_names.join(", ") : <span className="text-ink-3">-</span>}</td>
                 <td className="px-3 py-2 text-right">{writer && <Button size="sm" onClick={() => setEdit(d)}>수정</Button>}</td>
@@ -282,6 +284,7 @@ function IdentsDialog({ writer, onClose, onSaved }: { writer: boolean; onClose: 
 }
 
 function IdentEdit({ d, onClose, onSaved }: { d: DormIdent; onClose: () => void; onSaved: () => void }) {
+  const [bank, setBank] = useState(d.bank_name ?? "");
   const [va, setVa] = useState(d.virtual_account ?? "");
   const [ck, setCk] = useState(d.customer_key ?? "");
   const [names, setNames] = useState(d.payer_names.join("\n"));
@@ -293,14 +296,20 @@ function IdentEdit({ d, onClose, onSaved }: { d: DormIdent; onClose: () => void;
       <Button variant="primary" disabled={busy} onClick={async () => {
         setBusy(true); setErr(null);
         try {
-          await api.putDormIdent(d.id, { virtual_account: va.trim() || null, customer_key: ck.trim() || null,
+          await api.putDormIdent(d.id, { bank_name: bank.trim(), virtual_account: va.trim() || null, customer_key: ck.trim() || null,
             payer_names: names.split(/\n|,/).map((x) => x.trim()).filter(Boolean).slice(0, 10) });
           onSaved();
         } catch (e) { setErr(e instanceof Error ? e.message : "저장하지 못했습니다."); } finally { setBusy(false); }
       }}>{busy ? "저장 중…" : "저장"}</Button></>}>
       <div className="grid gap-3">
-        <Field label="가상계좌번호" hint="은행 파일의 '가상계좌번호(상대계좌)' — 예: 000-000000-00-000">
-          <input className={inputCls} aria-label="가상계좌번호" value={va} onChange={(e) => setVa(e.target.value)} /></Field>
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <Field label="은행" hint="목록에서 고르거나 직접 입력">
+            <input className={inputCls} aria-label="은행" list="ident-banks" value={bank} onChange={(e) => setBank(e.target.value)} placeholder="예: NH농협은행" /></Field>
+          <Field label="가상계좌번호" hint="은행 파일의 '가상계좌번호(상대계좌)' — 예: 000-000000-00-000">
+            <input className={inputCls} aria-label="가상계좌번호" value={va} onChange={(e) => setVa(e.target.value)} /></Field>
+        </div>
+        <BankDatalist id="ident-banks" />
+        <p className="text-[11px] text-ink-3 -mt-1">은행 입금내역 파일에는 은행 칸이 없어 <b>가상계좌번호로만</b> 기숙사를 알아봅니다. 그래서 은행이 달라도 같은 번호는 두 기숙사에 등록할 수 없습니다.</p>
         <Field label="고객KEY" hint="은행 파일의 '고객KEY' — 예: 68">
           <input className={inputCls} aria-label="고객KEY" value={ck} onChange={(e) => setCk(e.target.value)} /></Field>
         <Field label="입금인명(한 줄에 하나, 최대 10개)" hint="은행 파일의 '기재내역(입금인명)'·'고객명' — 끝의 -081 같은 번호는 무시하고 비교합니다">

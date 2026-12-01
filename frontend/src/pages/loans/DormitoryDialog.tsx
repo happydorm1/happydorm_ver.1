@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import type { Me } from "../../api/types";
 import { Button, Field, Modal, Notice, inputCls } from "../../components/ui";
+import { BankDatalist } from "../../lib/banks";
 import { refreshRefData, useRefData } from "../../lib/refdata";
 
 const PROJECT_TYPES = ["행복기숙사(사립)", "행복기숙사(연합)", "에듀21", "기숙사형 청년주택"];
@@ -15,17 +16,22 @@ export function DormitoryDialog({ onClose, onSaved }: { me: Me | null; onClose: 
   const [spcId, setSpcId] = useState("");
   const [newSpc, setNewSpc] = useState("");
   const [manager, setManager] = useState("");
+  const [bank, setBank] = useState("");
+  const [va, setVa] = useState("");
+  const [holder, setHolder] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const useNew = spcId === "__new";
-  const ok = name.trim() && school.trim() && (useNew ? newSpc.trim() : spcId);
+  const acctErr = holder.trim() && !va.trim() ? "예금주를 넣으려면 가상계좌번호도 넣어 주세요." : null;
+  const ok = name.trim() && school.trim() && (useNew ? newSpc.trim() : spcId) && !acctErr;
 
   async function save() {
     setBusy(true); setErr(null);
     try {
       const spc = useNew ? (await api.createSpc({ spc_name: newSpc.trim() })).id : spcId;
       await api.createDormitory({ dormitory_name: name.trim(), school_name: school.trim(), project_type: ptype, spc_id: spc,
-        manager_user_id: manager || null });
+        manager_user_id: manager || null,
+        bank_name: bank.trim() || null, virtual_account: va.trim() || null, account_holder: holder.trim() || null });
       await refreshRefData();
       onSaved(name.trim());
     } catch (e) { setErr(e instanceof Error ? e.message : "등록하지 못했습니다."); }
@@ -60,6 +66,17 @@ export function DormitoryDialog({ onClose, onSaved }: { me: Me | null; onClose: 
           <input className={inputCls} value={newSpc} onChange={(e) => setNewSpc(e.target.value)} placeholder="예: ○○기숙사(주)" />
         </Field>}
       </div>
+      <section aria-label="입금계좌" className="mt-4 border-t border-line pt-3">
+        <h3 className="text-sm font-semibold">입금계좌 <span className="font-normal text-ink-3">(선택 — 알고 있으면 함께 등록)</span></h3>
+        <p className="text-[11px] text-ink-3 mt-0.5 mb-2">은행·가상계좌번호는 '입금 확인·승인'의 기숙사별 입금 식별정보에 저장됩니다.
+          예금주까지 넣으면 이 기숙사 안내문의 입금계좌로도 쓰입니다(비우면 안내문 양식의 공통 계좌).</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="은행"><input className={inputCls} list="dorm-banks" value={bank} onChange={(e) => setBank(e.target.value)} placeholder="예: NH농협은행" /></Field>
+          <Field label="가상계좌번호"><input className={inputCls} value={va} onChange={(e) => setVa(e.target.value)} placeholder="000-000000-00-000" /></Field>
+          <Field label="예금주" error={acctErr ?? undefined}><input className={inputCls} value={holder} onChange={(e) => setHolder(e.target.value)} placeholder="예: 한국사학진흥재단" /></Field>
+        </div>
+        <BankDatalist id="dorm-banks" />
+      </section>
       {err && <div className="mt-3"><Notice tone="error">{err}</Notice></div>}
     </Modal>
   );

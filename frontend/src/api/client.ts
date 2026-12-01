@@ -92,7 +92,7 @@ export const api = {
   dormitories: () => request<Dormitory[]>("/dormitories"),
   spcs: () => request<Spc[]>("/spc"),
   createSpc: (body: { spc_name: string }) => request<Spc>("/spc", undefined, body),
-  createDormitory: (body: Partial<Dormitory>) => request<Dormitory>("/dormitories", undefined, body),
+  createDormitory: (body: Partial<Dormitory> & { bank_name?: string | null; virtual_account?: string | null; account_holder?: string | null }) => request<Dormitory>("/dormitories", undefined, body),
   // 차입금
   loan: (id: string) => request<Loan>(`/loans/${id}`),
   createLoan: (body: LoanCreate) => request<Loan>("/loans", undefined, body),
@@ -135,7 +135,7 @@ export const api = {
   excludeDeposit: (id: string, reason: string) => request<Deposit>(`/deposits/${id}/exclude`, undefined, { reason }),
   revertDeposit: (id: string, reason: string) => request<Deposit>(`/deposits/${id}/revert`, undefined, { reason }),
   dormIdents: () => request<DormIdent[]>("/deposits/dorm-idents"),
-  putDormIdent: (id: string, body: { virtual_account: string | null; customer_key: string | null; payer_names: string[] }) =>
+  putDormIdent: (id: string, body: { bank_name?: string | null; virtual_account: string | null; customer_key: string | null; payer_names: string[] }) =>
     request<{ ok: boolean }>(`/deposits/dorm-idents/${id}`, undefined, body, "PUT"),
   // 안내문
   templates: () => request<Template[]>("/document-templates"),

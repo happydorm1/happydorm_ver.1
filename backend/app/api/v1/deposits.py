@@ -41,6 +41,7 @@ class AssignIn(BaseModel):
 
 
 class IdentIn(BaseModel):
+    bank_name: str | None = Field(default=None, max_length=50)          # None이면 그대로(예전 화면 호환)
     virtual_account: str | None = Field(default=None, max_length=40)
     customer_key: str | None = Field(default=None, max_length=50)
     payer_names: list[str] = Field(default_factory=list, max_length=10)
@@ -116,7 +117,7 @@ def dorm_idents(db: Session = Depends(get_db), user: User = Depends(READ)):
                     "spc_name": spc.spc_name if spc else None,
                     "virtual_account": decrypt_str(d.bank_virtual_account) if user.role in (UserRole.SYSTEM_ADMIN, UserRole.FOUNDATION_FUND_MANAGER) else svc.mask_account(d.bank_virtual_account),
                     "virtual_account_masked": svc.mask_account(d.bank_virtual_account),
-                    "customer_key": d.bank_customer_key, "payer_names": d.bank_payer_names or []})
+                    "customer_key": d.bank_customer_key, "payer_names": d.bank_payer_names or [], "bank_name": d.bank_name})
     return out
 
 
@@ -130,18 +131,18 @@ def put_dorm_ident(dormitory_id: uuid.UUID, payload: IdentIn, db: Session = Depe
     va = (payload.virtual_account or "").strip()
     ck = (payload.customer_key or "").strip()
     names = [n.strip() for n in payload.payer_names if n and n.strip()]
-    # 다른 기숙사와 겹치면 어느 기숙사 입금인지 알 수 없으므로 막는다
-    from app.core.crypto import decrypt_str
-    for o in db.execute(select(Dormitory).where(Dormitory.is_deleted.is_(False), Dormitory.id != d.id)).scalars():
-        if va and o.bank_virtual_account and svc._acct(decrypt_str(o.bank_virtual_account)) == svc._acct(va):
-            raise HTTPException(status_code=422, detail=f"가상계좌번호가 '{o.dormitory_name}'에 이미 등록돼 있습니다.")
-        if ck and o.bank_customer_key == ck:
-            raise HTTPException(status_code=422, detail=f"고객KEY가 '{o.dormitory_name}'에 이미 등록돼 있습니다.")
+    # 다른 기숙사와 겹치면 어느 기숙사 입금인지 알 수 없으므로 막는다(은행이 달라도 번호가 같으면 막음)
+    try:
+        svc.check_ident_conflict(db, d.id, va, ck)
+    except svc.DepositError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    if payload.bank_name is not None:
+        d.bank_name = payload.bank_name.strip() or None
     d.bank_virtual_account = encrypt_str(va) if va else None
     d.bank_customer_key = ck or None
     d.bank_payer_names = names or None
     record_audit(db, table_name="dormitory", record_id=d.id, loan_id=None, action="UPDATE", user_id=user.id,
-                 field="bank_ident", after=f"고객KEY {ck or '-'} · 입금인명 {', '.join(names) or '-'} · 가상계좌 {'등록' if va else '-'}")
+                 field="bank_ident", after=f"은행 {d.bank_name or '-'} · 고객KEY {ck or '-'} · 입금인명 {', '.join(names) or '-'} · 가상계좌 {'등록' if va else '-'}")
     db.commit()
     return {"ok": True}
 
