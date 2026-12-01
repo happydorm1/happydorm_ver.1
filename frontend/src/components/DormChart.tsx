@@ -66,8 +66,8 @@ export function buildDorms(rows: LoanRow[]): Dorm[] {
 }
 
 const H = 240;        // 막대 영역 높이(px)
-const BAR = 30, SLOT = 38, GAP = 30;  // 막대 폭, 막대 칸, 기숙사 사이 간격
-const GROUP_W = SLOT * 3 + GAP;
+const BAR = 28, SLOT = 34;  // 막대 폭, 막대 칸
+const MIN_GROUP_W = SLOT * 3 + 40;  // 기숙사 한 칸 최소 폭(막대 3개 + 여백). 화면이 넓으면 균등하게 넓힌다
 
 export function DormChart({ rows }: { rows: LoanRow[] }) {
   const dorms = useMemo(() => buildDorms(rows), [rows]);
@@ -76,7 +76,7 @@ export function DormChart({ rows }: { rows: LoanRow[] }) {
   const scroller = useRef<HTMLDivElement | null>(null);
   const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [overflow, setOverflow] = useState(false);
+  const [viewW, setViewW] = useState(0);
 
   const top = niceMax(Math.max(...dorms.map((d) => d.assigned), 0));
   const ticks = Array.from({ length: Math.round(top.max / top.step) + 1 }, (_, i) => i * top.step);
@@ -95,7 +95,7 @@ export function DormChart({ rows }: { rows: LoanRow[] }) {
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const check = () => setOverflow(el.scrollWidth > el.clientWidth + 1);
+    const check = () => setViewW(el.clientWidth);
     check();
     const ro = new ResizeObserver(check);
     ro.observe(el);
@@ -117,13 +117,15 @@ export function DormChart({ rows }: { rows: LoanRow[] }) {
     if (drag.current?.moved && scroller.current?.hasPointerCapture(e.pointerId)) scroller.current.releasePointerCapture(e.pointerId);
     drag.current = null; setDragging(false);
   };
+  const GROUP_W = Math.max(MIN_GROUP_W, dorms.length ? Math.floor(viewW / dorms.length) : MIN_GROUP_W);
+  const overflow = viewW > 0 && dorms.length * GROUP_W > viewW + 1;
   const nudge = (dir: number) => scroller.current?.scrollBy({ left: dir * GROUP_W * 3, behavior: "smooth" });
 
   const title = "기숙사별 차입금 현황";
   return (
     <section className="bg-surface border border-line rounded-xl p-4 min-w-0" aria-label={title}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3">
-        <h2 className="font-semibold text-sm">{title} <span className="font-normal text-ink-3">(연합 → 사립 → 기타 순)</span></h2>
+        <h2 className="font-semibold text-sm">{title}</h2>
         <ul className="flex flex-wrap gap-3 text-xs text-ink-2" aria-label="범례">
           {SERIES.map((s) => (
             <li key={s.key} className="flex items-center gap-1">
@@ -194,7 +196,7 @@ export function DormChart({ rows }: { rows: LoanRow[] }) {
               ))}
               {/* 유형 띠 */}
               {bands.map((b) => (
-                <div key={b.group + b.start} className="absolute top-0 h-5 px-1" style={{ left: b.start * GROUP_W + 4, width: b.n * GROUP_W - GAP + 2 }}>
+                <div key={b.group + b.start} className="absolute top-0 h-5 px-1" style={{ left: b.start * GROUP_W + 6, width: b.n * GROUP_W - 12 }}>
                   <div className="h-full rounded bg-surface-2 border border-line text-[11px] text-ink-2 font-medium flex items-center justify-center whitespace-nowrap overflow-hidden">
                     {b.group} · {b.n}곳
                   </div>
@@ -204,11 +206,14 @@ export function DormChart({ rows }: { rows: LoanRow[] }) {
                 const dim = hover !== null && hover !== d.id;
                 const ratio = d.assigned ? Math.round((d.repaid / d.assigned) * 1000) / 10 : 0;
                 return (
-                  <div key={d.id} className="absolute top-0 transition-opacity" style={{ left: i * GROUP_W + GAP / 2, width: SLOT * 3, opacity: dim ? 0.4 : 1 }}
+                  <div key={d.id} className="absolute top-0 transition-opacity" style={{ left: i * GROUP_W, width: GROUP_W, opacity: dim ? 0.4 : 1 }}
                     onMouseEnter={() => setHover(d.id)} onMouseLeave={() => setHover(null)}
                     title={`${d.name} (${d.school})\n차입금 ${won(d.assigned)}\n상환완료 ${won(d.repaid)} (${ratio}%)\n잔여원금 ${won(d.remaining)}\n차입금 ${d.count}건`}
                     aria-label={`${d.name}: 차입금 ${won(d.assigned)}, 상환완료 ${won(d.repaid)}, 잔여원금 ${won(d.remaining)}`}>
-                    <div className="relative flex items-end" style={{ height: H + 26 }}>
+                    {/* 기숙사 칸 바탕 — 이웃 기숙사와 구분 */}
+                    <div aria-hidden className={`absolute rounded-lg transition-colors ${hover === d.id ? "bg-surface-2" : "bg-surface-2/50"}`}
+                      style={{ left: 8, right: 8, top: 30, bottom: 0 }} />
+                    <div className="relative flex items-end justify-center" style={{ height: H + 26 }}>
                       {SERIES.map((s) => {
                         const v = d[s.key];
                         const bh = Math.max(h(v), v > 0 ? 1 : 0);
@@ -222,7 +227,7 @@ export function DormChart({ rows }: { rows: LoanRow[] }) {
                         );
                       })}
                     </div>
-                    <div className="pt-1.5 text-center leading-tight">
+                    <div className="relative pt-1.5 pb-2 px-2 text-center leading-tight">
                       <div className="text-xs font-medium text-ink line-clamp-2 break-keep">{d.short}</div>
                       <div className="text-[11px] text-ink-3 tabular">상환 {ratio}%</div>
                     </div>
