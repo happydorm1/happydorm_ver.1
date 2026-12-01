@@ -41,7 +41,8 @@ export function LoanDetailPage({ id, tab, me, asOf }: { id: string; tab: Tab; me
       <PageHeader back={{ href: href("loans"), label: "차입금 목록" }}
         title={<span>{dorm?.dormitory_name ?? "…"} <span className="text-ink-2 font-normal">· {loan.loan_code}</span></span>}
         sub={<span className="flex flex-wrap items-center gap-2">{dorm?.school_name} · {fund?.fund_name} · {RATE_TYPE[loan.rate_type]}
-          · 배정 {won(loan.assigned_amount)} <Badge tone={st.tone}>{st.label}</Badge></span>}
+          · 배정 {won(loan.assigned_amount)} <Badge tone={st.tone}>{st.label}</Badge>
+          {loan.refinance_label && <Badge tone="brand">{loan.refinance_label}</Badge>}</span>}
         actions={writable && <Button size="sm" variant="danger" onClick={() => setDelOpen(true)}>차입금 삭제</Button>} />
       {delOpen && <DeleteDialog title="차입금 삭제" target={`${dorm?.dormitory_name ?? ""} · ${loan.loan_code}`}
         effects={["이 차입금과 원리금 테이블·납부·알림이 모든 화면·대시보드·Excel·안내문 작성에서 빠집니다.",
@@ -94,6 +95,10 @@ function InfoTab({ loan, writable, onSaved }: { loan: Loan; writable: boolean; o
     ["이자 끝수처리", ({ ROUND: "반올림(원 미만)", ROUNDDOWN: "절사(원 미만)", ROUNDDOWN10: "절사(일의 자리)" } as const)[loan.interest_rounding] ?? loan.interest_rounding],
     ["원금 끝수처리", ({ ROUND: "반올림(원 미만)", ROUNDDOWN: "절사(원 미만)", ROUNDDOWN10: "절사(일의 자리)" } as const)[loan.principal_rounding ?? "ROUND"] ?? loan.principal_rounding], ["상태", loanStatus(loan).label],
     ["등록일시", fmtDateTime(loan.created_at)],
+    ...(loan.refinanced_from_code ? [["대환 전 차입금", <a key="f" className="underline" href={href(`loans/${loan.refinanced_from_id}`)}>{loan.refinanced_from_code}</a>] as [string, React.ReactNode]] : []),
+    ...(loan.refinanced_to?.length ? [["대환 후 신규 차입금", <span key="t" className="flex flex-col gap-0.5">{loan.refinanced_to.map((x) =>
+      <span key={x.id}><a className="underline" href={href(`loans/${x.id}`)}>{x.loan_code}</a>
+        <span className="text-ink-3"> · {x.event_date} {x.refi_type === "FULL" ? "전액" : "일부"} 대환 {won(x.amount)}</span></span>)}</span>] as [string, React.ReactNode]] : []),
   ];
   return (
     <Card title="기본정보" actions={writable && <>
@@ -283,7 +288,7 @@ function HistoryTab({ loanId, loanCode, admin, onDeleted }: { loanId: string; lo
       </Card>
       {del && <DeleteDialog title="이벤트 삭제" target={`${loanCode} — ${EVENT_LABEL[del.event_type] ?? del.event_type}(${del.event_date})`}
         effects={del.status === "APPLIED"
-          ? [`이 이벤트와 그 결과 원리금 테이블(V${del.resulting_version_no ?? "?"})이 숨겨지고 직전 버전이 다시 현재가 됩니다.`, "금리변동·전액대환이었다면 금리이력·재원도 되돌립니다."]
+          ? [`이 이벤트와 그 결과 원리금 테이블(V${del.resulting_version_no ?? "?"})이 숨겨지고 직전 버전이 다시 현재가 됩니다.`, "금리변동이었다면 금리이력을, 대환대출이었다면 신규 차입금(숨김)과 기존 차입금 상태를 되돌립니다."]
           : ["이미 취소된 이벤트입니다. 이력에서 빠지고 이 이벤트가 만든 원리금 테이블 버전도 숨겨집니다."]}
         onClose={() => setDel(null)}
         onConfirm={async (reason) => { await api.deleteEvent(del.id, reason); setDel(null); ev.reload(); onDeleted(); }} />}

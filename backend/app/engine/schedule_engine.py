@@ -154,7 +154,8 @@ def generate_grace_period_rows(
     """
     rows: list[ScheduleRow] = []
     period_start = start_date
-    due_date = first_anchor_due_date(start_date, months_per_period)
+    # 지급일이 상환일(월말)과 같으면 그날은 0일치라 건너뛰고 다음 상환일부터(2026-12-01 대환 2024-02-29 지급 사례)
+    due_date = first_anchor_due_date(start_date + datetime.timedelta(days=1), months_per_period)
     # 첫 이자납입일(차입금별, 2026-11-29): 지급일 바로 뒤 상환일을 건너뛰고 그다음 상환일에 첫 이자를 받는 경우
     # (예: 인천 2026-02-27 지급 → 2026-02-28 건너뛰고 2026-08-31에 185일치)
     if first_due_date and first_due_date > start_date:

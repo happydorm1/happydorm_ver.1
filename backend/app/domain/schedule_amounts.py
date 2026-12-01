@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.event import DeferralRecoveryRow
-from app.models.schedule import RepaymentScheduleVersion
+from app.models.schedule import RepaymentScheduleVersion, RowType
 
 
 class VersionNotFoundError(Exception):
@@ -52,8 +52,12 @@ def _scheduled_by_due_date(db: Session, version: RepaymentScheduleVersion) -> di
         for rr in db.execute(select(DeferralRecoveryRow).where(DeferralRecoveryRow.schedule_row_id.in_(row_ids))).scalars():
             recovery_by_row[rr.schedule_row_id] += rr.recovery_principal
 
-    out: dict[date, dict[str, int]] = defaultdict(lambda: {"principal": 0, "interest": 0, "total": 0})
+    # transfer: 대환으로 신규 차입금에 넘긴 원금 — 기숙사가 내는 돈이 아니라 principal·total에서 뺀다(원금 합계 검증에는 더함)
+    out: dict[date, dict[str, int]] = defaultdict(lambda: {"principal": 0, "interest": 0, "total": 0, "transfer": 0})
     for r in version.rows:
+        if r.row_type == RowType.REFINANCE_OUT:
+            out[r.due_date]["transfer"] += r.principal_amount
+            continue
         principal = r.principal_amount + recovery_by_row.get(r.id, 0)
         interest = r.interest_amount + r.unpaid_interest_amount
         slot = out[r.due_date]
@@ -80,7 +84,7 @@ def compare_versions(db: Session, loan_id: uuid.UUID, from_no: int, to_no: int) 
             kind = "REMOVED"
         else:
             kind = "CHANGED"
-        zero = {"principal": 0, "interest": 0, "total": 0}
+        zero = {"principal": 0, "interest": 0, "total": 0, "transfer": 0}
         x, y = x or zero, y or zero
         changes.append({
             "due_date": d, "change_type": kind, "from": x, "to": y,
@@ -97,6 +101,7 @@ def compare_versions(db: Session, loan_id: uuid.UUID, from_no: int, to_no: int) 
             "row_count": len(v.rows),
             "total_principal": sum(m["principal"] for m in amounts.values()),
             "total_interest": sum(m["interest"] for m in amounts.values()),
+            "total_transfer": sum(m.get("transfer", 0) for m in amounts.values()),
             "last_payment_date": max(dates) if dates else None,
             "final_balance": last_row.balance_after if last_row else None,
         }

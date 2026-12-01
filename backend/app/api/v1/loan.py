@@ -103,6 +103,18 @@ def create_loan(
     return db.execute(_loan_query().where(Loan.id == loan.id)).scalar_one()
 
 
+@router.get("/refinance-code")
+def refinance_code(assigned_date: date, fund_id: uuid.UUID, db: Session = Depends(get_db),
+                   current_user: User = Depends(get_current_user)):
+    """대환 후 신규 차입금 코드 미리보기 — '배정일-재원약칭-번호'(같은 앞부분이 있으면 01, 02 …)."""
+    from app.domain.refinancing_service import next_refinance_code
+    from app.models.reference import Fund
+    fund = db.get(Fund, fund_id)
+    if fund is None:
+        raise HTTPException(status_code=404, detail="재원을 찾을 수 없습니다.")
+    return {"loan_code": next_refinance_code(db, assigned_date, fund.fund_name)}
+
+
 @router.get("/{loan_id}", response_model=LoanRead)
 def get_loan(
     loan_id: uuid.UUID,
@@ -121,6 +133,22 @@ def get_loan(
     # 전액 조기상환이 적용돼 있으면 화면 상태는 '종료'(이벤트 취소·삭제 시 자동으로 진행중)
     from app.domain.loan_filters import full_repaid_exists
     loan.closed_by_full_repayment = bool(db.execute(select(full_repaid_exists()).where(Loan.id == loan.id)).scalar())
+    # 대환 연결(2026-12-01 재설계: 대환 후 테이블은 별도 신규 차입금)
+    from app.domain.refinancing_service import refinance_labels
+    from app.models.event import LoanEvent, LoanEventStatus, Refinancing
+    loan.refinance_label = refinance_labels(db, [loan.id]).get(loan.id)
+    src = db.get(Loan, loan.refinanced_from_loan_id) if loan.refinanced_from_loan_id else None
+    loan.refinanced_from_id = src.id if src and not src.is_deleted else None
+    loan.refinanced_from_code = src.loan_code if src and not src.is_deleted else None
+    loan.refinanced_to = [
+        {"id": str(nl.id), "loan_code": nl.loan_code, "refi_type": r.refi_type, "amount": r.converted_amount,
+         "event_date": ev.event_date.isoformat()}
+        for r, ev, nl in db.execute(
+            select(Refinancing, LoanEvent, Loan).join(LoanEvent, LoanEvent.id == Refinancing.loan_event_id)
+            .join(Loan, Loan.id == Refinancing.new_loan_id)
+            .where(LoanEvent.loan_id == loan.id, LoanEvent.status == LoanEventStatus.APPLIED,
+                   LoanEvent.is_deleted.is_(False), Loan.is_deleted.is_(False))
+            .order_by(LoanEvent.event_date)).all()]
     return loan
 
 

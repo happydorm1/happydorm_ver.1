@@ -199,6 +199,14 @@ def _revert_loan_side(db: Session, event: LoanEvent, loan: Loan, user_id, reason
     refi = None
     if event.event_type == LoanEventType.REFINANCING:
         refi = db.execute(select(Refinancing).where(Refinancing.loan_event_id == event.id)).scalar_one_or_none()
+    if refi is not None and refi.new_loan_id is not None:   # 신규 차입금 방식 대환: 신규 차입금 숨기고 기존 상태 복원
+        from app.domain.refinancing_service import RefinancingError, refinance_detach
+        try:
+            out["refi"] = refinance_detach(db, refi, loan, tag="", user_id=user_id, reason=reason,
+                                           hide=lambda nl, _t: _hide_loan(db, nl, event.id, user_id, reason))
+        except RefinancingError as e:
+            raise DeletionError(str(e))
+        return out
     if event.event_type == LoanEventType.RATE_CHANGE or (refi is not None and refi.refi_type == "FULL"):
         added = db.execute(select(InterestRateHistory).where(
             InterestRateHistory.loan_id == loan.id, InterestRateHistory.is_deleted.is_(False),
@@ -225,6 +233,10 @@ def _revert_loan_side(db: Session, event: LoanEvent, loan: Loan, user_id, reason
 
 
 def _reapply_loan_side(db: Session, event: LoanEvent, loan: Loan, side: dict) -> None:
+    if side.get("refi"):
+        from app.domain.refinancing_service import refinance_reattach
+        refinance_reattach(db, loan, side["refi"], lambda info: _unhide_loan(db, info, None, "대환대출 삭제 복구"))
+        return
     if side.get("rate_added"):
         r = db.get(InterestRateHistory, uuid.UUID(side["rate_added"]))
         if r:

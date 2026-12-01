@@ -40,6 +40,6 @@ export function useRefData(): RefData | null {
 export const periodsPerYear = (c?: Code) => Number((c?.extra_value as { periods_per_year?: number } | null)?.periods_per_year ?? 0) || null;
 export const fundShort = (name: string) => (name.startsWith("공공자금") ? "공자" : name.startsWith("주택") ? "주택" : name.slice(0, 2));
 export const LOAN_STATUS: Record<string, { label: string; tone: "good" | "neutral" | "warning" }> = {
-  ACTIVE: { label: "진행중", tone: "good" }, CLOSED: { label: "종료", tone: "neutral" }, REFINANCED_OUT: { label: "대환 종료", tone: "warning" },
+  ACTIVE: { label: "진행중", tone: "good" }, CLOSED: { label: "종료", tone: "neutral" }, REFINANCED_OUT: { label: "상환종료(대환)", tone: "neutral" },
 };
 export const RATE_TYPE: Record<string, string> = { FIXED: "고정금리", VARIABLE: "변동금리" };

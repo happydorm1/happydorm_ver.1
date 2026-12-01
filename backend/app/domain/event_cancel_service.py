@@ -57,7 +57,7 @@ def cancel_event(db: Session, loan_id: uuid.UUID, event_id: uuid.UUID, *, reason
         refi = db.execute(select(Refinancing).where(Refinancing.loan_event_id == event.id)).scalar_one_or_none()
         if refi is None:
             raise EventCancelError("대환 상세 정보를 찾을 수 없습니다.")
-        if refi.refi_type == "FULL" and refi.old_fund_id is None:
+        if refi.new_loan_id is None and refi.refi_type == "FULL" and refi.old_fund_id is None:
             raise EventCancelError("이전 재원 정보가 없는 전액대환은 자동 취소할 수 없습니다. 관리자에게 문의하세요.")
 
     result_version = db.get(RepaymentScheduleVersion, event.resulting_version_id)
@@ -70,7 +70,16 @@ def cancel_event(db: Session, loan_id: uuid.UUID, event_id: uuid.UUID, *, reason
     current = get_current_version(db, loan_id)
 
     # 금리이력/재원 되돌리기 (금리변동, 전액대환)
-    reverts_rate = event.event_type == LoanEventType.RATE_CHANGE or (refi is not None and refi.refi_type == "FULL")
+    legacy_full = refi is not None and refi.new_loan_id is None and refi.refi_type == "FULL"   # 예전 방식(같은 원장)
+    if refi is not None and refi.new_loan_id is not None:   # 신규 차입금 방식: 신규 차입금을 숨기고 기존 상태 복원
+        from app.domain.deletion_service import _hide_loan
+        from app.domain.refinancing_service import RefinancingError, refinance_detach
+        try:
+            refinance_detach(db, refi, loan, tag="", user_id=user_id, reason=reason,
+                             hide=lambda nl, _t: _hide_loan(db, nl, event.id, user_id, f"대환대출 취소: {reason}"))
+        except RefinancingError as e:
+            raise EventCancelError(str(e))
+    reverts_rate = event.event_type == LoanEventType.RATE_CHANGE or legacy_full
     if reverts_rate:
         added = db.execute(
             select(InterestRateHistory)
@@ -93,7 +102,7 @@ def cancel_event(db: Session, loan_id: uuid.UUID, event_id: uuid.UUID, *, reason
                          user_id=user_id, field="effective_end_date", before=previous.effective_end_date, after=None,
                          reason=f"{EVENT_LABEL[event.event_type]} 취소로 금리 구간 복원")
             previous.effective_end_date = None
-    if refi is not None and refi.refi_type == "FULL":
+    if legacy_full:
         record_audit(db, table_name="loan", record_id=loan.id, loan_id=loan_id, action="UPDATE", user_id=user_id,
                      field="fund_id", before=loan.fund_id, after=refi.old_fund_id, reason=f"전액대환 취소: {reason}")
         loan.fund_id = refi.old_fund_id

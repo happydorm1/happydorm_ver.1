@@ -4,8 +4,10 @@ import { compactWon, won } from "../lib/format";
 import { DormChart } from "./DormChart";
 import { Button, Modal } from "./ui";
 
-const STATUS: Record<LoanRow["status"], string> = { ACTIVE: "진행중", CLOSED: "종료", REFINANCED_OUT: "대환종료" };
+const STATUS: Record<LoanRow["status"], string> = { ACTIVE: "진행중", CLOSED: "종료", REFINANCED_OUT: "상환종료(대환)" };
 const PAGE = 20;
+/** 대환으로 신규 차입금에 넘긴 원금은 빼고 집계(신규 차입금에 다시 잡히므로) */
+export const netAssigned = (r: LoanRow) => r.assigned_amount - (r.refinanced_amount ?? 0);
 
 export function downloadCsv(rows: LoanRow[], asOf: string) {
   const head = ["기숙사", "학교", "차입금코드", "재원", "금리유형", "적용금리(%)", "상환방식", "상환주기", "상태",
@@ -53,7 +55,7 @@ function groupByDorm(rows: LoanRow[]): DormRow[] {
     }
     d.loans.push(r);
     d.count += 1;
-    d.assigned += r.assigned_amount;
+    d.assigned += netAssigned(r);
     d.remaining += r.remaining_principal;
     if (r.schedule_status !== "NORMAL") d.review = true;
   }
@@ -100,6 +102,7 @@ function LoanBadges({ r }: { r: LoanRow }) {
   return (
     <div className="flex flex-wrap gap-1 text-[11px]">
       <span className="rounded border border-line px-1.5">{STATUS[r.status]}</span>
+      {r.refinance_label && <span className="rounded border border-series-1 text-series-1 px-1.5 whitespace-nowrap">{r.refinance_label}</span>}
       {r.schedule_status === "NEEDS_REVIEW" && <span className="rounded border border-critical text-critical-ink px-1.5">⚠ 검토 필요</span>}
       {r.schedule_status === "NO_SCHEDULE" && <span className="rounded border border-warning text-warning-ink px-1.5">테이블 미생성</span>}
       {(r.midterm_labels?.length ? r.midterm_labels : r.has_midterm_event ? ["중도변수"] : []).map((t) => <span key={t} className="rounded bg-surface-2 px-1.5 whitespace-nowrap">{t}</span>)}
@@ -140,8 +143,9 @@ function DormLoansDialog({ d, onClose }: { d: DormRow; onClose: () => void }) {
                   <div>{r.fund}</div>
                   <div className="text-xs text-ink-3">{[r.repay_method, r.repay_cycle, r.rate_type === "FIXED" ? "고정" : "변동"].filter(Boolean).join(" · ")}</div>
                 </td>
-                <td className="px-3 py-2 text-right tabular whitespace-nowrap">{won(r.assigned_amount)}</td>
-                <td className="px-3 py-2 text-right tabular whitespace-nowrap">{won(r.assigned_amount - r.remaining_principal)}</td>
+                <td className="px-3 py-2 text-right tabular whitespace-nowrap">{won(r.assigned_amount)}
+                  {!!r.refinanced_amount && <div className="text-[11px] text-ink-3">대환 이관 −{won(r.refinanced_amount)}</div>}</td>
+                <td className="px-3 py-2 text-right tabular whitespace-nowrap">{won(netAssigned(r) - r.remaining_principal)}</td>
                 <td className="px-3 py-2 text-right tabular whitespace-nowrap">{won(r.remaining_principal)}</td>
                 <td className="px-3 py-2 text-right tabular whitespace-nowrap">{won(r.next_due_total)}</td>
                 <td className="px-3 py-2 tabular whitespace-nowrap">
@@ -157,8 +161,8 @@ function DormLoansDialog({ d, onClose }: { d: DormRow; onClose: () => void }) {
             <tfoot>
               <tr className="border-t-2 border-line font-semibold bg-surface-2/50">
                 <td className="px-3 py-2" colSpan={2}>합계</td>
-                <td className="px-3 py-2 text-right tabular whitespace-nowrap">{won(sum((l) => l.assigned_amount))}</td>
-                <td className="px-3 py-2 text-right tabular whitespace-nowrap">{won(sum((l) => l.assigned_amount - l.remaining_principal))}</td>
+                <td className="px-3 py-2 text-right tabular whitespace-nowrap">{won(sum((l) => netAssigned(l)))}</td>
+                <td className="px-3 py-2 text-right tabular whitespace-nowrap">{won(sum((l) => netAssigned(l) - l.remaining_principal))}</td>
                 <td className="px-3 py-2 text-right tabular whitespace-nowrap">{won(sum((l) => l.remaining_principal))}</td>
                 <td className="px-3 py-2" colSpan={3} />
               </tr>

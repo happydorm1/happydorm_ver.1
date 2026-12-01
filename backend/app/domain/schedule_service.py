@@ -78,7 +78,7 @@ def _months_per_period(db: Session, repay_cycle_code_id: uuid.UUID) -> int:
 
 
 def generate_initial_schedule(
-    db: Session, loan_id: uuid.UUID, *, generated_by: uuid.UUID | None = None
+    db: Session, loan_id: uuid.UUID, *, generated_by: uuid.UUID | None = None, commit: bool = True
 ) -> RepaymentScheduleVersion:
     """최초 상환계획(V1) 생성. 이미 버전이 있으면 에러 — 재계산은 이벤트(Phase 6~8)를 통해서만."""
     loan = db.get(Loan, loan_id)
@@ -190,6 +190,9 @@ def generate_initial_schedule(
             )
         )
 
-    db.commit()
-    db.refresh(version)
+    if commit:
+        db.commit()
+        db.refresh(version)
+    else:
+        db.flush()
     return version

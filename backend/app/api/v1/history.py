@@ -14,6 +14,7 @@ from app.domain.event_cancel_service import EventCancelError, cancel_event
 from app.domain.schedule_amounts import VersionNotFoundError, compare_versions
 from app.models.audit import AuditLog
 from app.models.event import Acceleration, Deferral, EarlyRepayment, LoanEvent, LoanEventType, Refinancing
+from app.models.loan import Loan
 from app.models.organization import User, UserRole
 from app.models.schedule import RepaymentScheduleVersion
 from app.schemas.schedule import RepaymentScheduleVersionRead
@@ -83,6 +84,8 @@ def _detail(db: Session, ev: LoanEvent) -> dict | None:
         r = db.execute(select(Refinancing).where(Refinancing.loan_event_id == ev.id)).scalar_one_or_none()
         return None if r is None else {
             "refi_type": r.refi_type, "converted_amount": r.converted_amount, "remaining_amount": r.remaining_amount,
+            "new_loan_id": str(r.new_loan_id) if r.new_loan_id else None,
+            "new_loan_code": (db.get(Loan, r.new_loan_id).loan_code if r.new_loan_id and db.get(Loan, r.new_loan_id) else None),
             "rejoin_date": r.rejoin_date.isoformat() if r.rejoin_date else None, "new_annual_rate": float(r.new_annual_rate)}
     return None
 

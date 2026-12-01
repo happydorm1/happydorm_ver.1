@@ -24,6 +24,7 @@ class RowType(str, enum.Enum):
     YEAR_END_SPLIT_REAL = "YEAR_END_SPLIT_REAL"
     CLOSING = "CLOSING"
     DEFERRAL_RECOVERY = "DEFERRAL_RECOVERY"  # 정규 상환주기와 무관하게 유예회수를 위해 추가된 행
+    REFINANCE_OUT = "REFINANCE_OUT"  # 대환으로 신규 차입금에 넘긴 원금(기숙사 납부 아님 — 안내·수납 집계 제외)
 
 
 class RepaymentScheduleVersion(Base, AuditMixin):

@@ -37,9 +37,11 @@ def verify_version(db: Session, loan: Loan, version: RepaymentScheduleVersion) -
     amounts = scheduled_by_due_date(db, version)
     out = []
 
-    total_p = sum(m["principal"] for m in amounts.values())
+    transfer = sum(m.get("transfer", 0) for m in amounts.values())
+    total_p = sum(m["principal"] for m in amounts.values()) + transfer
     out.append(_res(1, "PASS" if total_p == loan.assigned_amount else "FAIL",
-                    f"원금 합계 {total_p:,}원 / 배정금액 {loan.assigned_amount:,}원"))
+                    f"원금 합계 {total_p:,}원 / 배정금액 {loan.assigned_amount:,}원"
+                    + (f" (대환 이관 {transfer:,}원 포함)" if transfer else "")))
     final = rows[-1].balance_after if rows else None
     out.append(_res(2, "PASS" if final == 0 else "FAIL", f"최종 잔여원금 {final:,}원" if final is not None else "회차 없음"))
 

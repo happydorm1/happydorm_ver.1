@@ -99,10 +99,10 @@ class RefinancingCreate(BaseModel):
     new_fund_id: uuid.UUID
     new_annual_rate: Decimal = Field(..., gt=0, lt=100)
     rate_table_name: str | None = None
-    # 일부대환 전용(담당자 직접 입력)
-    converted_amount: int | None = Field(default=None, gt=0)
-    remaining_amount: int | None = Field(default=None, gt=0)
-    rejoin_date: date | None = None
+    converted_amount: int | None = Field(default=None, gt=0, description="일부 대환 금액(전액은 비움 = 대환일 잔여원금)")
+    new_loan: "RefinanceNewLoan | None" = None   # 대환 후 신규 차입금 조건(신규등록과 같은 항목)
+    remaining_amount: int | None = Field(default=None, gt=0)   # 예전 입력(사용 안 함)
+    rejoin_date: date | None = None                             # 예전 입력(사용 안 함)
     reason: str | None = None
 
     @field_validator("refi_type")
@@ -112,3 +112,23 @@ class RefinancingCreate(BaseModel):
         if v not in ("FULL", "PARTIAL"):
             raise ValueError("refi_type은 FULL 또는 PARTIAL이어야 합니다.")
         return v
+
+
+class RefinanceNewLoan(BaseModel):
+    """대환 후 신규 차입금 조건 — 기숙사·재원·배정금액·금리는 대환 내용에서 자동으로 정한다."""
+    loan_code: str | None = Field(default=None, max_length=30, description="비우면 '배정일-재원약칭-번호' 자동")
+    assigned_date: date | None = None          # 비우면 대환일
+    rate_type: str = "FIXED"
+    repay_cycle_code_id: uuid.UUID
+    repay_method_code_id: uuid.UUID
+    grace_type_code_id: uuid.UUID | None = None
+    grace_start_date: date | None = None
+    grace_end_date: date | None = None
+    first_interest_date: date | None = None
+    principal_repay_start_date: date
+    repay_period_months: int = Field(..., gt=0)
+    interest_rounding: str = "ROUND"
+    principal_rounding: str = "ROUND"
+
+
+RefinancingCreate.model_rebuild()

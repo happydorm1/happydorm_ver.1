@@ -33,6 +33,7 @@ export interface LoanRow {
   fund: string; rate_type: "FIXED" | "VARIABLE"; current_rate: number | null;
   repay_method: string | null; repay_cycle: string | null; status: "ACTIVE" | "CLOSED" | "REFINANCED_OUT";
   assigned_amount: number; remaining_principal: number;
+  refinanced_amount?: number; refinance_label?: string | null;   // 대환 이관 원금 / 대환 표기
   next_due_date: string | null; next_payment_deadline: string | null; next_due_total: number | null;
   schedule_version_no: number | null; schedule_status: "NORMAL" | "NEEDS_REVIEW" | "NO_SCHEDULE";
   has_midterm_event: boolean; midterm_labels?: string[]; has_rate_change: boolean;
@@ -144,6 +145,8 @@ export interface LoanBase {
 export interface LoanCreate extends LoanBase { initial_rate: RateInput }
 export interface Loan extends LoanBase {
   id: Id; status: "ACTIVE" | "CLOSED" | "REFINANCED_OUT"; closed_by_full_repayment?: boolean; created_at: string; rate_history: RateHistory[];
+  refinance_label?: string | null; refinanced_from_id?: Id | null; refinanced_from_code?: string | null;
+  refinanced_to?: { id: Id; loan_code: string; refi_type: "FULL" | "PARTIAL"; amount: number; event_date: string }[];
 }
 export interface ScheduleRow {
   id: Id; seq_no: number; due_date: string; interest_calc_start: string; interest_calc_end: string; days: number;

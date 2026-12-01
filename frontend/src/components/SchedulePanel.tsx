@@ -6,7 +6,7 @@ import { Badge, Button, Card, Loading, Modal, Notice, fmtDateTime, inputCls, inp
 import { DeleteDialog } from "./DeleteDialog";
 
 const ROW_TYPE: Record<string, string> = {
-  GRACE: "거치", NORMAL: "", YEAR_END_SPLIT_MEMO: "연도경계(메모)", YEAR_END_SPLIT_REAL: "연도경계", CLOSING: "종결", DEFERRAL_RECOVERY: "유예회수",
+  GRACE: "거치", NORMAL: "", YEAR_END_SPLIT_MEMO: "연도경계(메모)", YEAR_END_SPLIT_REAL: "연도경계", CLOSING: "종결", DEFERRAL_RECOVERY: "유예회수", REFINANCE_OUT: "대환 이관",
 };
 
 /** 원리금 테이블(§19 17개 열) + 버전 선택(§26) + 계산검증 9개 항목(§37) + 버전 비교 + Excel(§30) */
@@ -83,7 +83,7 @@ export function SchedulePanel({ loanId, loanCode, assigned, asOf, canDownload, c
       {dlErr && <Notice tone="error" onClose={() => setDlErr(null)}>{dlErr}</Notice>}
       {delVer && <DeleteDialog title="원리금 테이블 버전 삭제" target={`${loanCode} 원리금 테이블 V${sel.version_no} (${sel.generated_reason})`}
         effects={["현재 버전을 숨기고 직전 버전을 다시 현재 원리금 테이블로 씁니다.",
-          "이 버전을 만든 이벤트(금리변동·조기상환 등)도 함께 삭제되며, 금리변동·전액대환이었다면 금리이력·재원도 되돌립니다.",
+          "이 버전을 만든 이벤트(금리변동·조기상환 등)도 함께 삭제되며, 금리변동이었다면 금리이력을, 대환대출이었다면 신규 차입금(숨김)과 기존 차입금 상태를 되돌립니다.",
           "버전은 가장 최근 것부터 하나씩 지울 수 있습니다."]}
         onClose={() => setDelVer(false)}
         onConfirm={async (reason) => { await api.deleteVersion(sel.id, reason); setDelVer(false); setVno(null); reload(); onDeleted?.(); }} />}

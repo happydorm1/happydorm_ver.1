@@ -1,5 +1,5 @@
 """Phase 9: 버전 비교 / 이벤트 이력 / 이벤트 취소 / 변경이력(AuditLog)"""
-from _helpers import admin_headers, client, make_loan, make_org, spc_manager_headers
+from _helpers import admin_headers, client, make_loan, make_org, refs, spc_manager_headers
 
 
 def _events(h, loan_id):
@@ -78,21 +78,25 @@ def test_deferral_compare_counts_recovery_principal_and_cancel():
     assert back["diff"]["changed_due_dates"] == 0
 
 
-def test_full_refinancing_cancel_restores_fund_and_rate():
+def test_full_refinancing_cancel_restores_original_schedule():
+    """2026-12-01 재설계: 대환 후 테이블은 신규 차입금 — 취소하면 신규 차입금을 숨기고 기존 원리금 테이블을 그대로 복원."""
     h = admin_headers()
     loan_id, _, funds = make_loan(h)
+    _, cyc, mth = refs(h)
     r = client.post(f"/api/v1/loans/{loan_id}/events/refinancing", json={
         "refi_type": "FULL", "event_date": "2024-05-31", "new_fund_id": funds["주택도시기금"]["id"],
-        "new_annual_rate": "2.5"}, headers=h)
+        "new_annual_rate": "2.5", "new_loan": {"repay_cycle_code_id": cyc["QUARTERLY"]["id"],
+                                                "repay_method_code_id": mth["EQUAL_PRINCIPAL"]["id"],
+                                                "principal_repay_start_date": "2024-08-31", "repay_period_months": 45}}, headers=h)
     assert r.status_code == 201, r.text
-    assert client.get(f"/api/v1/loans/{loan_id}", headers=h).json()["fund_id"] == funds["주택도시기금"]["id"]
+    loan = client.get(f"/api/v1/loans/{loan_id}", headers=h).json()
+    assert loan["fund_id"] == funds["공공자금관리기금"]["id"] and loan["status"] == "REFINANCED_OUT"
 
     ev = _events(h, loan_id)[0]
     r = client.post(f"/api/v1/loans/{loan_id}/events/{ev['id']}/cancel", json={"reason": "대환 철회"}, headers=h)
     assert r.status_code == 200, r.text
     loan = client.get(f"/api/v1/loans/{loan_id}", headers=h).json()
-    assert loan["fund_id"] == funds["공공자금관리기금"]["id"]
-    assert [x["is_deleted"] for x in loan["rate_history"]] == [False, True]
+    assert loan["status"] == "ACTIVE" and [x["is_deleted"] for x in loan["rate_history"]] == [False]
     cmp = client.get(f"/api/v1/loans/{loan_id}/schedule/compare", params={"from_version": 1, "to_version": 3}, headers=h).json()
     assert cmp["diff"]["changed_due_dates"] == 0
 

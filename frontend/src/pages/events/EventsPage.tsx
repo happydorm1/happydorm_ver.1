@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { AttachmentOwner, EventListItem, EventRequestItem, LoanRow, Me } from "../../api/types";
 import { AttachmentPanel } from "../../components/AttachmentPanel";
@@ -9,7 +9,7 @@ import {
 import { pct, won } from "../../lib/format";
 import { canSeeHistory, canWrite, isAdmin } from "../../lib/perm";
 import { DeleteDialog } from "../../components/DeleteDialog";
-import { useRefData } from "../../lib/refdata";
+import { periodsPerYear, useRefData } from "../../lib/refdata";
 import { go, href } from "../../lib/router";
 
 export const EVENT_LABEL: Record<string, string> = {
@@ -21,7 +21,7 @@ const KINDS: { value: Kind; label: string; desc: string; onlyEP?: boolean }[] = 
   { value: "deferral", label: "상환유예", desc: "접수한 시점의 1회차를 동결하고 1년 뒤부터 분기·반기 N회로 나눠 회수합니다. 동결원금에는 회수 때까지 이자가 붙습니다." },
   { value: "acceleration", label: "원금가속상환", desc: "접수일 이후 첫 정규 회차부터 원금을 가속배율만큼 늘려 갚습니다(이자는 단리로 전환)." },
   { value: "early-repayment", label: "조기상환", desc: "일부: 상환기간은 그대로 두고 정기상환액을 다시 계산합니다. 전액: 그날로 남은 원금·경과이자를 정산하고 이후 회차를 종료합니다." },
-  { value: "refinancing", label: "대환대출", desc: "전액: 같은 원장을 이어 재원·금리만 바꿉니다. 일부: 전환·잔류 금액과 재합류일을 직접 입력합니다(잔류분은 재합류 전까지 이자만)." },
+  { value: "refinancing", label: "대환대출", desc: "대환 전·후 원리금 테이블을 따로 관리합니다. 전액: 기존 차입금은 대환일까지로 '상환종료(대환)', 잔여원금으로 신규 차입금을 만듭니다. 일부: 기존 차입금은 대환금액만 넘기고 남은 회차를 다시 계산('대환대출'), 대환금액으로 신규 차입금을 만듭니다. 신규 차입금 상환조건은 4번에 넣습니다." },
 ];
 type Tab = "new" | "list" | "approval";
 
@@ -47,7 +47,8 @@ export function EventsPage({ me, asOf, tab, loanId }: { me: Me | null; asOf: str
 }
 
 const FORM_DEFAULT: Record<string, string> = { defer_target: "PRINCIPAL_INTEREST", recovery_cycle_months: "3", recovery_count: "10", interest_pay_mode: "CYCLE",
-  acceleration_multiplier: "1.5", repay_type: "PARTIAL", fee_amount: "0", refi_type: "FULL" };
+  acceleration_multiplier: "1.5", repay_type: "PARTIAL", fee_amount: "0", refi_type: "FULL",
+  n_rate_type: "FIXED", n_rounding: "ROUND", n_p_rounding: "ROUND" };
 
 function NewEvent({ me, asOf, loanId }: { me: Me | null; asOf: string; loanId?: string }) {
   const ref = useRefData();
@@ -65,6 +66,15 @@ function NewEvent({ me, asOf, loanId }: { me: Me | null; asOf: string; loanId?: 
   const isEP = loan?.repay_method === "원금균등";
   const blocked = k.onlyEP && loan && !isEP;
   const selectedId = loan?.loan_id ?? loanId ?? "";
+  // 대환 후 신규 차입금 코드 미리보기('배정일-재원약칭-번호')
+  const [autoCode, setAutoCode] = useState("");
+  const nAssignedForCode = form.n_assigned_date || form.event_date;
+  useEffect(() => {
+    if (kind !== "refinancing" || !nAssignedForCode || !form.new_fund_id) { setAutoCode(""); return; }
+    let alive = true;
+    api.refinanceCode(nAssignedForCode, form.new_fund_id).then((r) => alive && setAutoCode(r.loan_code)).catch(() => alive && setAutoCode(""));
+    return () => { alive = false; };
+  }, [kind, nAssignedForCode, form.new_fund_id]);
 
   function body(): Record<string, unknown> {
     const f = form;
@@ -76,7 +86,12 @@ function NewEvent({ me, asOf, loanId }: { me: Me | null; asOf: string; loanId?: 
       case "acceleration": return { event_date: f.event_date, acceleration_multiplier: f.acceleration_multiplier, reason };
       case "early-repayment": return { event_date: f.event_date, repay_type: f.repay_type, repay_amount: f.repay_type === "PARTIAL" ? money.repay_amount : null, fee_amount: money.fee_amount ?? 0, reason };
       case "refinancing": return { refi_type: f.refi_type, event_date: f.event_date, new_fund_id: f.new_fund_id, new_annual_rate: f.new_annual_rate,
-        rate_table_name: f.rate_table_name || null, reason, ...(f.refi_type === "PARTIAL" ? { converted_amount: money.converted_amount, remaining_amount: money.remaining_amount, rejoin_date: f.rejoin_date } : {}) };
+        rate_table_name: f.rate_table_name || null, reason, ...(f.refi_type === "PARTIAL" ? { converted_amount: money.converted_amount } : {}),
+        new_loan: { loan_code: f.n_code || null, assigned_date: f.n_assigned_date || f.event_date, rate_type: f.n_rate_type || "FIXED",
+          repay_cycle_code_id: f.n_cycle, repay_method_code_id: f.n_method, grace_type_code_id: f.n_grace_type || null,
+          grace_start_date: f.n_grace_end ? (f.n_grace_start || f.n_assigned_date || f.event_date) : null, grace_end_date: f.n_grace_end || null,
+          first_interest_date: f.n_first_interest || null, principal_repay_start_date: f.n_principal_start,
+          repay_period_months: Number(f.n_months), interest_rounding: f.n_rounding || "ROUND", principal_rounding: f.n_p_rounding || "ROUND" } };
     }
   }
   const missing = (() => {
@@ -88,7 +103,12 @@ function NewEvent({ me, asOf, loanId }: { me: Me | null; asOf: string; loanId?: 
     if (kind === "early-repayment" && f.repay_type === "PARTIAL" && !money.repay_amount) return "조기상환 금액을 넣으세요.";
     if (kind === "refinancing") {
       if (!f.new_fund_id || !f.new_annual_rate) return "새 재원과 금리를 넣으세요.";
-      if (f.refi_type === "PARTIAL" && (!money.converted_amount || !money.remaining_amount || !f.rejoin_date)) return "전환금액·잔류금액·재합류일을 넣으세요.";
+      if (f.refi_type === "PARTIAL" && !money.converted_amount) return "일부 대환 금액을 넣으세요.";
+      if (!f.n_cycle || !f.n_method) return "신규 차입금의 상환주기·상환유형을 고르세요.";
+      if (!f.n_principal_start || !Number(f.n_months)) return "신규 차입금의 원금상환시작일·상환기간(개월)을 넣으세요.";
+      const nAssigned = f.n_assigned_date || f.event_date;
+      if (f.n_principal_start <= nAssigned) return "신규 차입금의 원금상환시작일은 배정일(대환일) 이후여야 합니다.";
+      if (f.n_grace_end && f.n_principal_start <= f.n_grace_end) return "원금상환시작일은 거치종료일 이후여야 합니다.";
     }
     return null;
   })();
@@ -107,9 +127,14 @@ function NewEvent({ me, asOf, loanId }: { me: Me | null; asOf: string; loanId?: 
         const latest = (await api.allEvents({ loan_id: selectedId }).catch(() => []))[0];
         if (latest) owner = { type: "LOAN_EVENT", id: latest.id };
       }
+      let refiNote = "";
+      if (kind === "refinancing" && !res.approval_required) {
+        const nl = (await api.loan(selectedId).catch(() => null))?.refinanced_to?.slice(-1)[0];
+        if (nl) refiNote = ` 신규 차입금 ${nl.loan_code}(${won(nl.amount)})도 만들었습니다.`;
+      }
       setResult(res.approval_required
         ? { msg: `${k.label}을(를) 기안했습니다. 결재권자가 승인하면 원리금 테이블에 반영됩니다.`, loanId: selectedId, owner }
-        : { msg: `${k.label}을(를) 적용해 원리금 테이블 V${v}을(를) 만들었습니다. 이전 버전은 그대로 보존됩니다.`, loanId: selectedId, v, owner });
+        : { msg: `${k.label}을(를) 적용해 원리금 테이블 V${v}을(를) 만들었습니다. 이전 버전은 그대로 보존됩니다.${refiNote}`, loanId: selectedId, v, owner });
       setConfirm(false);
       // 같은 내용을 한 번 더 적용(중복)하지 않도록 입력값을 비운다 — 차입금·이벤트 종류는 그대로
       setForm(FORM_DEFAULT); setMoney({}); setDone(true);
@@ -128,7 +153,13 @@ function NewEvent({ me, asOf, loanId }: { me: Me | null; asOf: string; loanId?: 
       ...(f.defer_target === "PRINCIPAL" ? [["유예기간 이자 납부", f.interest_pay_mode === "REGULAR" ? "정규 상환일에만" : "회수 주기마다"] as [string, string]] : []));
     if (kind === "acceleration") r.push(["가속배율", `${f.acceleration_multiplier}배`]);
     if (kind === "early-repayment") r.push(["방식", f.repay_type === "FULL" ? "전액" : "일부"], ...(f.repay_type === "PARTIAL" ? [["금액", won(money.repay_amount ?? 0)] as [string, string]] : []), ["수수료", won(money.fee_amount ?? 0)]);
-    if (kind === "refinancing") r.push(["방식", f.refi_type === "FULL" ? "전액" : "일부"], ["새 재원", ref?.funds.find((x) => x.id === f.new_fund_id)?.fund_name ?? ""], ["새 금리", f.new_annual_rate ? `${f.new_annual_rate}%` : ""]);
+    if (kind === "refinancing") r.push(["방식", f.refi_type === "FULL" ? "전액" : "일부"],
+      ["대환금액", f.refi_type === "FULL" ? `대환일 잔여원금 전액${loan ? ` (현재 ${won(loan.remaining_principal)})` : ""}` : won(money.converted_amount ?? 0)],
+      ["새 재원", ref?.funds.find((x) => x.id === f.new_fund_id)?.fund_name ?? ""], ["새 금리", f.new_annual_rate ? `${f.new_annual_rate}%` : ""],
+      ["신규 차입금 코드", f.n_code || autoCode || "(자동)"], ["신규 배정일", f.n_assigned_date || f.event_date || ""],
+      ["신규 상환조건", [ref?.cycles.find((x) => x.id === f.n_cycle)?.label, ref?.methods.find((x) => x.id === f.n_method)?.label,
+        f.n_grace_end ? `거치 ~${f.n_grace_end}` : "", f.n_principal_start ? `원금 ${f.n_principal_start}부터` : "", f.n_months ? `${f.n_months}개월` : ""].filter(Boolean).join(" · ")],
+      ["기존 차입금", f.refi_type === "FULL" ? "대환일까지 · 상환종료(대환)" : "대환금액만 이관 후 남은 회차 재계산"]);
     return r;
   })();
 
@@ -200,15 +231,50 @@ function NewEvent({ me, asOf, loanId }: { me: Me | null; asOf: string; loanId?: 
                 <option value="">선택</option>{ref?.funds.map((f) => <option key={f.id} value={f.id}>{f.fund_name}</option>)}</select></Field>
               <Field label="새 금리(연)" required><RateField aria-label="새 금리" value={form.new_annual_rate ?? ""} onChange={set("new_annual_rate")} /></Field>
               <Field label="금리적용표명"><input className={inputCls} value={form.rate_table_name ?? ""} onChange={(e) => set("rate_table_name")(e.target.value)} /></Field>
-              {form.refi_type === "PARTIAL" && <>
-                <Field label="전환금액" required hint={moneyHint(money.converted_amount ?? null)}><MoneyInput aria-label="전환금액" value={money.converted_amount ?? null} onChange={(v) => setMoney((m) => ({ ...m, converted_amount: v }))} /></Field>
-                <Field label="잔류금액" required hint={moneyHint(money.remaining_amount ?? null)}><MoneyInput aria-label="잔류금액" value={money.remaining_amount ?? null} onChange={(v) => setMoney((m) => ({ ...m, remaining_amount: v }))} /></Field>
-                <Field label="재합류일" required><input type="date" className={inputCls} value={form.rejoin_date ?? ""} onChange={(e) => set("rejoin_date")(e.target.value)} /></Field>
-              </>}
+              {form.refi_type === "PARTIAL" && (
+                <Field label="대환금액" required hint={moneyHint(money.converted_amount ?? null) ?? "대환일 잔여원금보다 작아야 합니다. 이 금액으로 신규 차입금을 만듭니다."}>
+                  <MoneyInput aria-label="대환금액" value={money.converted_amount ?? null} onChange={(v) => setMoney((m) => ({ ...m, converted_amount: v }))} /></Field>)}
             </>}
             {kind !== "rate-change" && <Field label="사유·근거" className="sm:col-span-2"><input className={inputCls} value={form.reason ?? ""} onChange={(e) => set("reason")(e.target.value)} /></Field>}
           </div>
         </Card>
+        {kind === "refinancing" && (
+          <Card title="4. 대환 후 신규 차입금 (신규등록 조건)">
+            <p className="mb-3 text-xs text-ink-2">기숙사·재원·금리는 위 내용을 따르고, 배정금액은 {form.refi_type === "FULL" ? "대환일 잔여원금 전액" : "대환금액"}으로 자동 정해집니다.
+              코드를 비우면 '배정일-재원약칭-번호'로 만듭니다.</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="차입금 코드" hint={autoCode ? `비우면 ${autoCode}` : "새 재원과 접수일을 넣으면 자동 코드가 보입니다."}>
+                <input className={inputCls} placeholder={autoCode || "자동"} value={form.n_code ?? ""} onChange={(e) => set("n_code")(e.target.value)} /></Field>
+              <Field label="배정일" hint="비우면 접수일(대환일)">
+                <input type="date" className={inputCls} value={form.n_assigned_date ?? ""} onChange={(e) => set("n_assigned_date")(e.target.value)} /></Field>
+              <Field label="배정금액"><div className={`${inputCls} bg-surface-2 text-ink-2 tabular`}>
+                {form.refi_type === "FULL" ? `대환일 잔여원금 전액(자동)${loan ? ` · 현재 ${won(loan.remaining_principal)}` : ""}` : won(money.converted_amount ?? 0)}</div></Field>
+              <Field label="금리유형"><select className={inputCls} value={form.n_rate_type} onChange={(e) => set("n_rate_type")(e.target.value)}>
+                <option value="FIXED">고정금리</option><option value="VARIABLE">변동금리</option></select></Field>
+              <Field label="상환주기" required><select className={inputCls} value={form.n_cycle ?? ""} onChange={(e) => set("n_cycle")(e.target.value)}>
+                <option value="">선택</option>{ref?.cycles.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
+              <Field label="상환유형" required><select className={inputCls} value={form.n_method ?? ""} onChange={(e) => set("n_method")(e.target.value)}>
+                <option value="">선택</option>{ref?.methods.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
+              <Field label="거치유형"><select className={inputCls} value={form.n_grace_type ?? ""} onChange={(e) => set("n_grace_type")(e.target.value)}>
+                <option value="">없음</option>{ref?.graceTypes.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
+              <Field label="거치종료일" hint="거치가 있으면 마지막 이자만 내는 상환일(시작은 배정일)">
+                <input type="date" className={inputCls} value={form.n_grace_end ?? ""} onChange={(e) => set("n_grace_end")(e.target.value)} /></Field>
+              <Field label="첫 이자납입일" hint="선택 — 배정일 바로 뒤 상환일을 건너뛸 때만">
+                <input type="date" className={inputCls} value={form.n_first_interest ?? ""} onChange={(e) => set("n_first_interest")(e.target.value)} /></Field>
+              <Field label="원금상환시작일" required>
+                <input type="date" className={inputCls} value={form.n_principal_start ?? ""} onChange={(e) => set("n_principal_start")(e.target.value)} /></Field>
+              <Field label="상환기간(개월)" required hint={(() => { const ppy = periodsPerYear(ref?.cycles.find((x) => x.id === form.n_cycle));
+                return ppy && Number(form.n_months) ? `${Math.round(Number(form.n_months) * ppy / 12)}회` : "예) 반기 53회 → 318"; })()}>
+                <input inputMode="numeric" className={`${inputCls} text-right tabular`} value={form.n_months ?? ""} onChange={(e) => set("n_months")(e.target.value.replace(/\D/g, ""))} /></Field>
+              <Field label="이자 끝수처리"><select className={inputCls} value={form.n_rounding} onChange={(e) => set("n_rounding")(e.target.value)}>
+                <option value="ROUND">반올림 — 원 미만(기본)</option><option value="ROUNDDOWN">절사 — 원 미만 버림</option>
+                <option value="ROUNDDOWN10">절사 — 일의 자리 버림(10원 단위)</option></select></Field>
+              <Field label="원금 끝수처리"><select className={inputCls} value={form.n_p_rounding} onChange={(e) => set("n_p_rounding")(e.target.value)}>
+                <option value="ROUND">반올림 — 원 미만(기본)</option><option value="ROUNDDOWN">절사 — 원 미만 버림</option>
+                <option value="ROUNDDOWN10">절사 — 일의 자리 버림(10원 단위)</option></select></Field>
+            </div>
+          </Card>
+        )}
       </div>
       <aside className="xl:sticky xl:top-20 space-y-3">
         {err && <Notice tone="error" onClose={() => setErr(null)}>{err}</Notice>}
@@ -310,7 +376,7 @@ function EventList({ me }: { me: Me | null }) {
       {del && <DeleteDialog title="이벤트 삭제" target={`${del.dormitory_name} · ${del.loan_code} — ${EVENT_LABEL[del.event_type] ?? del.event_type}(${del.event_date})`}
         effects={del.status === "APPLIED" ? [
           `이 이벤트와 그 결과 원리금 테이블(V${del.resulting_version_no ?? "?"})이 숨겨지고, 직전 버전이 다시 현재 원리금 테이블이 됩니다.`,
-          "금리변동·전액대환이었다면 바꿨던 금리이력·재원도 되돌립니다.", "'취소'와 달리 이력 목록에서도 빠집니다(삭제·복구 화면에서 되살림).",
+          "금리변동이었다면 금리이력을, 대환대출이었다면 신규 차입금(숨김)과 기존 차입금 상태를 되돌립니다.", "'취소'와 달리 이력 목록에서도 빠집니다(삭제·복구 화면에서 되살림).",
         ] : ["이미 취소된 이벤트입니다. 이력 목록에서 빠지고, 이 이벤트가 만든 원리금 테이블 버전도 숨겨집니다."]}
         onClose={() => setDel(null)}
         onConfirm={async (reason) => { await api.deleteEvent(del.id, reason); setDel(null); invalidateLoans(); setMsg("이벤트를 삭제했습니다. 관리자 → 삭제·복구에서 되살릴 수 있습니다."); reload(); }} />}

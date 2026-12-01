@@ -55,7 +55,7 @@ export function buildDorms(rows: LoanRow[]): Dorm[] {
         type: r.project_type ?? "", group, assigned: 0, repaid: 0, remaining: 0, count: 0 };
       map.set(r.dormitory_id, d);
     }
-    d.assigned += r.assigned_amount;
+    d.assigned += r.assigned_amount - (r.refinanced_amount ?? 0);   // 대환 이관분은 신규 차입금 쪽에서 집계
     d.remaining += r.remaining_principal;
     d.count += 1;
   }

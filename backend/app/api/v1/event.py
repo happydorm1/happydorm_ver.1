@@ -169,7 +169,7 @@ def create_refinancing(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles(*WRITE_ROLES)),
 ):
-    """대환대출. FULL: 같은 원장 승계(재원·금리 교체). PARTIAL: 전환/잔류금액·재합류일은 담당자 입력."""
+    """대환대출 — 기존 차입금은 대환일까지(전액: 종료 / 일부: 대환금액만 이관 후 재계산), 대환 후 테이블은 신규 차입금."""
     if settings.EVENT_APPROVAL_REQUIRED:   # 등록·승인 분리 모드: 기안만 만들고 202 반환
         return submit_request(db, loan_id, "REFINANCING", payload, current_user)
     try:
@@ -181,8 +181,7 @@ def create_refinancing(
             new_annual_rate=payload.new_annual_rate,
             rate_table_name=payload.rate_table_name,
             converted_amount=payload.converted_amount,
-            remaining_amount=payload.remaining_amount,
-            rejoin_date=payload.rejoin_date,
+            new_loan=payload.new_loan.model_dump(mode="json") if payload.new_loan else None,
             reason=payload.reason,
             created_by=current_user.id,
         )

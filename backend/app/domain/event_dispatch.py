@@ -49,8 +49,9 @@ def _early(db, loan_id, p: EarlyRepaymentCreate, by):
 def _refi(db, loan_id, p: RefinancingCreate, by):
     e = apply_refinancing(db, loan_id, refi_type=p.refi_type, event_date=p.event_date, new_fund_id=p.new_fund_id,
                           new_annual_rate=p.new_annual_rate, rate_table_name=p.rate_table_name,
-                          converted_amount=p.converted_amount, remaining_amount=p.remaining_amount,
-                          rejoin_date=p.rejoin_date, reason=p.reason, created_by=by)
+                          converted_amount=p.converted_amount,
+                          new_loan=p.new_loan.model_dump(mode="json") if p.new_loan else None,
+                          reason=p.reason, created_by=by)
     return e.id, e.resulting_version_id
 
 

@@ -10,7 +10,7 @@ import { compactWon, monthsBetween, pct, won, yearsLabel } from "../../lib/forma
 import { canWrite, isAdmin } from "../../lib/perm";
 import { useRefData } from "../../lib/refdata";
 
-const STATUS: Record<LoanRow["status"], string> = { ACTIVE: "진행중", CLOSED: "종료", REFINANCED_OUT: "대환종료" };
+const STATUS: Record<LoanRow["status"], string> = { ACTIVE: "진행중", CLOSED: "종료", REFINANCED_OUT: "상환종료(대환)" };
 type Key = "project_type" | "dormitory_name" | "fund" | "repay_period_months" | "assigned_amount" | "current_rate"
   | "remaining_principal" | "next_due_date" | "next_due_total";
 const COLS: { key: Key; label: string; num?: boolean }[] = [
@@ -79,7 +79,7 @@ export function LoansPage({ me, asOf }: { me: Me | null; asOf: string }) {
         <label className="flex flex-col gap-1 text-xs text-ink-2 min-w-[120px] flex-1 sm:flex-none">상태
           <select className={inputCls} value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
             <option value="">전체</option><option value="ACTIVE">진행중</option><option value="CLOSED">종료</option>
-            <option value="REFINANCED_OUT">대환 종료</option>
+            <option value="REFINANCED_OUT">상환종료(대환)</option>
           </select>
         </label>
         <Button type="button" disabled={!dirty && !q.dorm && !q.fund && !q.status} onClick={() => { setDraft(empty); setQ(empty); }}>초기화</Button>
@@ -142,6 +142,7 @@ export function LoansPage({ me, asOf }: { me: Me | null; asOf: string }) {
                         </button></td>
                       <td className="px-2 py-2 min-w-[96px]"><div className="flex flex-wrap gap-1 text-[11px] whitespace-nowrap">
                         <span className="rounded border border-line px-1.5">{STATUS[r.status]}</span>
+                        {r.refinance_label && <span className="rounded border border-series-1 text-series-1 px-1.5 whitespace-nowrap">{r.refinance_label}</span>}
                         {(r.midterm_labels?.length ? r.midterm_labels : r.has_midterm_event ? ["중도변수"] : []).map((t) => <span key={t} className="rounded bg-surface-2 px-1.5 whitespace-nowrap">{t}</span>)}
                         {r.has_rate_change && <span className="rounded bg-surface-2 px-1.5">금리변동</span>}</div></td>
                       {writable && <td className="px-2 py-2 text-right"><Button size="sm" variant="danger" className="whitespace-nowrap" onClick={() => setDel(r)}>삭제</Button></td>}

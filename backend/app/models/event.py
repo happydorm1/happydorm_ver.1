@@ -130,7 +130,7 @@ class EarlyRepayment(Base, AuditMixin):
 
 
 class Refinancing(Base, AuditMixin):
-    """대환대출 상세(§25). 전액: 같은 원장 승계(재원·금리만 교체). 일부: 전환/잔류금액은 담당자 입력."""
+    """대환대출 상세(§25). 2026-12-01부터 대환 후 테이블은 신규 차입금(new_loan_id). converted_amount = 이관 금액."""
 
     __tablename__ = "refinancing"
 
@@ -142,6 +142,8 @@ class Refinancing(Base, AuditMixin):
     rejoin_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     new_annual_rate: Mapped[float] = mapped_column(Numeric(8, 5), nullable=False)
     old_fund_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("fund.id"), nullable=True)
+    # 2026-12-01 재설계: 대환 후 원리금 테이블은 별도 신규 차입금(비면 예전 방식 — 같은 원장 재원·금리 교체)
+    new_loan_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("loan.id"), nullable=True)
 
 
 class EventRequestStatus(str, enum.Enum):

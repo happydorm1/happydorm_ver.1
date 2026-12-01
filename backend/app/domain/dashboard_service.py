@@ -29,6 +29,7 @@ from app.domain.notice_status import build_notice_status
 from app.domain.loan_filters import MIDTERM_EVENT_TYPES, LoanFilters, filtered_loans
 from app.domain.rate_service import rate_history, rate_on
 from app.domain.schedule_amounts import scheduled_by_due_date
+from app.domain.refinancing_service import refinance_labels
 from app.domain.version_utils import NoScheduleError, get_current_version, read_cache
 from app.engine.business_day import effective_due_date
 from app.models.event import EarlyRepayment, LoanEvent, LoanEventStatus, LoanEventType
@@ -61,6 +62,7 @@ def _build_dashboard(db: Session, user: User, as_of: date, f: LoanFilters, rows,
     midterm_ids, rate_hist_count = set(), {}
     midterm_labels: dict = defaultdict(list)   # 차입금별 적용 중인 중도변수 이름(예: 조기상환(전액))
     full_repaid: set = set()                   # 전액 조기상환 → 상태 '종료'
+    refi_labels: dict = {}                     # 대환 표기(신규: '공자 대환' / 일부 대환한 기존: '대환대출')
     if loan_ids:
         for loan_id, etype, repay_type in db.execute(
             select(LoanEvent.loan_id, LoanEvent.event_type, EarlyRepayment.repay_type)
@@ -78,6 +80,7 @@ def _build_dashboard(db: Session, user: User, as_of: date, f: LoanFilters, rows,
                 label = MIDTERM_LABEL.get(etype, etype.value)
             if label not in midterm_labels[loan_id]:
                 midterm_labels[loan_id].append(label)
+        refi_labels.update(refinance_labels(db, loan_ids))
         rate_hist_count = dict(db.execute(
             select(InterestRateHistory.loan_id, func.count(InterestRateHistory.id))
             .where(InterestRateHistory.loan_id.in_(loan_ids), InterestRateHistory.is_deleted.is_(False))
@@ -101,20 +104,23 @@ def _build_dashboard(db: Session, user: User, as_of: date, f: LoanFilters, rows,
     for loan, dorm, fund in rows:
         dormitories.add(dorm.id)
         dorm_map[dorm.id] = dorm
-        k["loan_count"] += 1
-        k["total_assigned"] += loan.assigned_amount
-        fslot = by_fund.setdefault(fund.fund_name, {"fund": fund.fund_name, "loan_count": 0, "assigned": 0, "remaining": 0})
-        fslot["loan_count"] += 1
-        fslot["assigned"] += loan.assigned_amount
-
         try:
             version = get_current_version(db, loan.id)
         except NoScheduleError:
             version = None
         amounts = scheduled_by_due_date(db, version) if version else {}
+        # 대환으로 신규 차입금에 넘긴 원금은 이 차입금의 '차입금'에서 뺀다(신규 차입금에 다시 잡히므로 이중 집계 방지)
+        refinanced = sum(m.get("transfer", 0) for m in amounts.values())
+        net_assigned = loan.assigned_amount - refinanced
+
+        k["loan_count"] += 1
+        k["total_assigned"] += net_assigned
+        fslot = by_fund.setdefault(fund.fund_name, {"fund": fund.fund_name, "loan_count": 0, "assigned": 0, "remaining": 0})
+        fslot["loan_count"] += 1
+        fslot["assigned"] += net_assigned
 
         paid_principal_planned = sum(m["principal"] for d, m in amounts.items() if d <= as_of)
-        remaining = loan.assigned_amount - paid_principal_planned if version else loan.assigned_amount
+        remaining = net_assigned - paid_principal_planned if version else loan.assigned_amount
         k["total_remaining"] += remaining
         fslot["remaining"] += remaining
 
@@ -156,6 +162,7 @@ def _build_dashboard(db: Session, user: User, as_of: date, f: LoanFilters, rows,
             "repay_method": codes.get(loan.repay_method_code_id), "repay_cycle": codes.get(loan.repay_cycle_code_id),
             "status": (LoanStatus.CLOSED.value if loan.status == LoanStatus.ACTIVE and loan.id in full_repaid
                        else loan.status.value), "assigned_amount": loan.assigned_amount, "remaining_principal": remaining,
+            "refinanced_amount": refinanced, "refinance_label": refi_labels.get(loan.id),
             "next_due_date": next_due[0] if next_due else None,
             "next_payment_deadline": effective_due_date(next_due[0], holidays) if next_due else None,
             "next_due_total": next_due[1]["total"] if next_due else None,

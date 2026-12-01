@@ -95,6 +95,8 @@ export const api = {
   createDormitory: (body: Partial<Dormitory> & { bank_name?: string | null; virtual_account?: string | null; account_holder?: string | null }) => request<Dormitory>("/dormitories", undefined, body),
   // 차입금
   loan: (id: string) => request<Loan>(`/loans/${id}`),
+  refinanceCode: (assigned_date: string, fund_id: string) =>
+    request<{ loan_code: string }>(`/loans/refinance-code?assigned_date=${assigned_date}&fund_id=${fund_id}`),
   createLoan: (body: LoanCreate) => request<Loan>("/loans", undefined, body),
   updateLoan: (id: string, body: Record<string, unknown>) => request<Loan>(`/loans/${id}`, undefined, body, "PUT"),
   addRate: (id: string, body: RateInput) => request<RateHistory>(`/loans/${id}/rate-history`, undefined, body),

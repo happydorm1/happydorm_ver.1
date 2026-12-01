@@ -16,6 +16,7 @@ from app.core.crypto import protect_account, reveal_account
 from app.domain.audit import record_audit
 from app.domain.calendar_service import load_holidays, years_without_holidays
 from app.domain.schedule_amounts import scheduled_by_due_date
+from app.models.schedule import RowType
 from app.domain.version_utils import NoScheduleError, get_current_version
 from app.engine.business_day import effective_due_date, is_business_day, non_business_reason
 from app.models.document import DocumentTemplate, GeneratedDocument
@@ -66,7 +67,8 @@ def build_notice_data(
         if not amounts or amounts["total"] <= 0:
             continue
 
-        rows = sorted((r for r in version.rows if r.due_date == due_date), key=lambda r: r.seq_no)
+        rows = sorted((r for r in version.rows if r.due_date == due_date and r.row_type != RowType.REFINANCE_OUT),
+                      key=lambda r: r.seq_no)   # 대환 이관 원금은 안내 대상 아님
         by_period: dict[tuple, list] = defaultdict(list)
         for r in rows:
             by_period[(r.interest_calc_start, r.interest_calc_end)].append(r)

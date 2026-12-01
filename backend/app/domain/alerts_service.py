@@ -64,7 +64,7 @@ def _build(db: Session, rows, as_of: date) -> dict:
         if version.status == ScheduleVersionStatus.NEEDS_REVIEW:
             calc_errors.append({**base, "version_no": version.version_no, "errors": version.validation_errors})
         else:
-            total_principal = sum(m["principal"] for m in amounts.values())
+            total_principal = sum(m["principal"] + m.get("transfer", 0) for m in amounts.values())
             final_balance = max(version.rows, key=lambda r: r.seq_no).balance_after if version.rows else None
             if total_principal != loan.assigned_amount or final_balance != 0:
                 balance_mismatch.append({**base, "version_no": version.version_no, "total_principal": total_principal,

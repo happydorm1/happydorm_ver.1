@@ -145,5 +145,9 @@ class LoanRead(LoanBase):
     id: uuid.UUID
     status: LoanStatus
     closed_by_full_repayment: bool = False   # 전액 조기상환 적용 중 → 화면 상태 '종료'
+    refinance_label: str | None = None        # 대환 표기: 신규 '공자 대환'·'공자 일부 대환' / 일부 대환한 기존 '대환대출'
+    refinanced_from_id: uuid.UUID | None = None
+    refinanced_from_code: str | None = None   # 신규 차입금: 대환 전 차입금 코드
+    refinanced_to: list[dict] = []            # 기존 차입금: 대환으로 만든 신규 차입금 [{id, loan_code, refi_type, amount, event_date}]
     created_at: datetime
     rate_history: list[InterestRateHistoryRead] = []

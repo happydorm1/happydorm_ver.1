@@ -69,6 +69,11 @@ def _sheet(wb, title, header, rows, money_cols=(), widths=None):
     return ws
 
 
+ROW_TYPE_LABEL = {"GRACE": "거치기간", "NORMAL": "정상", "YEAR_END_SPLIT_MEMO": "연말 분리(안내용·청구 없음)",
+                  "YEAR_END_SPLIT_REAL": "연말 분리", "CLOSING": "최종회차", "DEFERRAL_RECOVERY": "유예 회수",
+                  "REFINANCE_OUT": "대환 이관(기숙사 납부 아님)"}
+
+
 def _schedule_rows(loan, version, notes=None):
     notes = notes or {}
     out = []
@@ -78,7 +83,7 @@ def _schedule_rows(loan, version, notes=None):
         out.append([r.seq_no, loan.loan_code, r.due_date, r.interest_calc_start, r.interest_calc_end, r.days, r.installment_no,
                     r.balance_before, round(p / loan.assigned_amount, 5) if loan.assigned_amount else 0, p, r.interest_amount,
                     r.unpaid_interest_amount, r.interest_total, r.principal_and_interest_total, r.balance_after, float(r.applied_rate),
-                    remark_with_note(r.remark or r.row_type.value, notes.get((loan.id, r.due_date))), att])
+                    remark_with_note(r.remark or ROW_TYPE_LABEL.get(r.row_type.value, r.row_type.value), notes.get((loan.id, r.due_date))), att])
     return out
 
 
