@@ -86,12 +86,17 @@ class DormitoryCreate(DormitoryBase):
 
 
 class DormitoryUpdate(BaseModel):
-    dormitory_name: str | None = None
-    school_name: str | None = None
+    dormitory_name: str | None = Field(default=None, max_length=100)
+    school_name: str | None = Field(default=None, max_length=100)
     project_type: str | None = None
     spc_id: uuid.UUID | None = None
     manager_user_id: uuid.UUID | None = None
     status: DormitoryStatus | None = None
+    # 입금계좌(2026-12-02 관리자 › 기숙사 관리): 보낸 칸만 바꾼다. 빈 문자열은 지움
+    bank_name: str | None = Field(default=None, max_length=50)
+    virtual_account: str | None = Field(default=None, max_length=60)
+    account_holder: str | None = Field(default=None, max_length=100)
+    reason: str | None = Field(default=None, max_length=300)   # 감사로그 변경사유
 
 
 class DormitoryRead(DormitoryBase):

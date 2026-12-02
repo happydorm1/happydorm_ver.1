@@ -127,6 +127,12 @@ export interface Dormitory {
   id: Id; dormitory_name: string; school_name: string; project_type: string | null; spc_id: Id;
   manager_user_id: Id | null; status: "IN_PROGRESS" | "CLOSED";
 }
+/** 관리자 › 기숙사 관리 목록 행 */
+export interface DormAdminRow {
+  id: Id; dormitory_name: string; school_name: string; project_type: string | null; spc_id: Id; spc_name: string | null;
+  manager_user_id: Id | null; manager_name: string | null; status: "IN_PROGRESS" | "CLOSED"; loan_count: number; updated_at: string;
+  bank_name: string | null; virtual_account: string | null; account_holder: string | null;
+}
 export interface RateInput {
   effective_start_date: string; effective_end_date?: string | null; annual_rate: string;
   rate_basis?: string | null; rate_table_name?: string | null;

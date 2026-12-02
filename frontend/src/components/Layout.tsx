@@ -26,7 +26,7 @@ export const MENU: NavNode[] = [
     { label: "입금 확인·승인", route: "deposits", who: "staff" },
     { label: "상환 실적 관리", route: "payments", who: "staff" }] },
   { label: "마이페이지", children: [{ label: "알림", route: "notifications" }, { label: "기준정보", route: "admin/reference", who: "writer" }] },
-  { label: "관리자", children: [{ label: "사용자·권한설정", route: "admin/users", who: "admin" },
+  { label: "관리자", children: [{ label: "기숙사 관리", route: "admin/dormitories", who: "writer" }, { label: "사용자·권한설정", route: "admin/users", who: "admin" },
     { label: "감사로그", route: "admin/audit", who: "admin" }, { label: "삭제·복구", route: "admin/deletions", who: "admin" }] },
 ];
 

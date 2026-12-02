@@ -11,6 +11,7 @@ import { LoanFormPage } from "./pages/loans/LoanFormPage";
 import { LoansPage } from "./pages/loans/LoansPage";
 import { SchedulePage } from "./pages/SchedulePage";
 import { AuditPage, ReferencePage, UsersPage } from "./pages/admin/AdminPages";
+import { DormitoriesAdminPage } from "./pages/admin/DormitoriesAdminPage";
 import { DeletionsPage } from "./pages/admin/DeletionsPage";
 import { MigrationPage } from "./pages/admin/MigrationPage";
 import { EventsPage } from "./pages/events/EventsPage";
@@ -87,6 +88,7 @@ export default function App() {
     if (sub === "reference") { title = "기준정보"; page = <ReferencePage me={me} tab={tab} />; }
     else if (sub === "users") { title = "사용자·권한설정"; page = <UsersPage me={me} />; }
     else if (sub === "migration") { title = "기존 차입금 이관"; page = <MigrationPage me={me} />; }
+    else if (sub === "dormitories") { title = "기숙사 관리"; page = <DormitoriesAdminPage me={me} />; }
     else if (sub === "deletions") { title = "삭제·복구"; page = <DeletionsPage me={me} />; }
     else { title = "감사로그"; page = <AuditPage me={me} tab={tab} />; }
   }

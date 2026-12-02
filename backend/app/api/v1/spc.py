@@ -20,7 +20,12 @@ def list_spc(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles(*READ_ROLES)),
 ):
-    stmt = select(SPC).where(SPC.is_deleted.is_(False)).order_by(SPC.spc_name)
+    from sqlalchemy import exists
+    from app.models.organization import Dormitory
+    # 기숙사를 모두 삭제한 SPC는 목록에서 뺀다(2026-12-02). 아직 기숙사가 없는 새 SPC는 보인다.
+    has_any = exists().where(Dormitory.spc_id == SPC.id)
+    has_live = exists().where(Dormitory.spc_id == SPC.id, Dormitory.is_deleted.is_(False))
+    stmt = select(SPC).where(SPC.is_deleted.is_(False), ~has_any | has_live).order_by(SPC.spc_name)
     if current_user.role == UserRole.SPC_MANAGER:          # 자기 SPC만
         stmt = stmt.where(SPC.id == current_user.spc_id)
     return db.execute(stmt).scalars().all()

@@ -3,7 +3,7 @@ import type {
   RateHistory, RateInput, ScheduleVersion, Spc, Verification,
   AccessLogItem, AdminAuditItem, Backups, EventListItem, EventRequestItem, Holiday, Notice, NoticeData, NotificationItem,
   OverdueList, Payment, PaymentSummary, SecurityStatus, Template, UserItem,
-  Attachment, AttachmentSettings, ScheduleNote, Contact, ContactInput, DeletionRecord, AdminDormitory,
+  Attachment, AttachmentSettings, ScheduleNote, Contact, ContactInput, DeletionRecord, AdminDormitory, DormAdminRow,
   MigrationBatch, MigrationResult, DormAccount, NoticeTargets, NoticesIssued, Deposit, DepositList, DepositNotice, DepositUploadResult, DormIdent, ResyncResult } from "./types";
 
 const TOKEN_KEY = "access_token";
@@ -90,6 +90,8 @@ export const api = {
   funds: () => request<Fund[]>("/reference/funds"),
   codes: (group: string) => request<Code[]>("/reference/codes", { group_code: group }),
   dormitories: () => request<Dormitory[]>("/dormitories"),
+  dormAdminList: () => request<DormAdminRow[]>("/dormitories/admin-list"),
+  updateDormitory: (id: string, body: Record<string, unknown>) => request<Dormitory>(`/dormitories/${id}`, undefined, body, "PUT"),
   spcs: () => request<Spc[]>("/spc"),
   createSpc: (body: { spc_name: string }) => request<Spc>("/spc", undefined, body),
   createDormitory: (body: Partial<Dormitory> & { bank_name?: string | null; virtual_account?: string | null; account_holder?: string | null }) => request<Dormitory>("/dormitories", undefined, body),
