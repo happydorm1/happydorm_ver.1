@@ -10,6 +10,10 @@ import { go, href } from "../lib/router";
 
 const VIA: Record<string, string> = { VIEW: "열람", DOWNLOAD: "내려받기", NOTIFICATION: "알림 확인", DEPOSIT: "입금 확인으로 수신" };
 const th = "px-3 py-2 font-medium text-xs text-ink-2 bg-surface-2 whitespace-nowrap";
+/** 기숙사명 짧게: '동소문 행복기숙사(연합)' → '동소문 행복기숙사' (형태는 옆 칸에, 전체는 툴팁) */
+const shortDorm = (n: string) => n.replace(/\s*\((연합|사립)\)\s*$/, "");
+/** 기숙사형태 짧게: '행복기숙사(연합)' → '연합', '기숙사형 청년주택' → '청년주택' (전체는 툴팁) */
+const typeShort = (t?: string | null) => !t ? "-" : (t.match(/\(([^)]+)\)/)?.[1] ?? t.replace("기숙사형 ", ""));
 
 function addDays(iso: string, n: number) {
   const d = new Date(`${iso}T00:00:00`);
@@ -56,33 +60,36 @@ export function NoticeTargetsPage({ me, asOf }: { me: Me | null; asOf: string })
           <div className={`overflow-x-auto ${loading ? "opacity-60" : ""}`}>
             {data.items.length === 0 ? <p className="text-sm text-ink-3 py-3">안내문을 보낼 대상이 없습니다{data.default_window ? " — 기간을 지정하면 미리 발송할 수 있습니다" : ""}.</p> : (
               <table className="w-full text-sm" aria-label="발송대상 목록">
-                <thead><tr>{["납부기한", "기숙사형태", "기숙사", "상환예정일", "차입금(재원)", "원금", "이자", "합계", "상태", ""].map((h, i) =>
-                  <th key={h + i} scope="col" className={`${th} ${i >= 5 && i <= 7 ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
+                <thead><tr>{["납부기한", "형태", "기숙사", "상환예정일", "차입금(재원)", "원금", "이자", "합계", "상태", ""].map((h, i) =>
+                  <th key={h + i} scope="col" className={`${th} !px-2 ${i >= 5 && i <= 7 ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
                 <tbody>{data.items.map((x) => {
                   const open = () => go("notices", { dormitory: x.dormitory_id, due: x.due_date });
                   return (
                     <tr key={`${x.dormitory_id}-${x.due_date}`} className="border-t border-line hover:bg-surface-2/60 cursor-pointer" onClick={open}>
-                      <td className="px-3 py-2 tabular whitespace-nowrap">{x.payment_deadline}
+                      <td className="px-2 py-2 tabular whitespace-nowrap">{x.payment_deadline}
                         {x.business_days_left != null && <span className="ml-1 rounded border border-line px-1 text-[11px] font-bold">D-{x.business_days_left}</span>}</td>
-                      <td className="px-3 py-2 text-ink-2 whitespace-nowrap">{x.project_type ?? "-"}</td>
-                      <td className="px-3 py-2 min-w-[140px]"><span className="font-medium">{x.dormitory_name}</span>
-                        <div className="text-xs text-ink-3">{x.school_name}</div></td>
-                      <td className="px-3 py-2 tabular whitespace-nowrap">{x.due_date}</td>
-                      <td className="px-3 py-2 text-xs min-w-[160px]">{x.loans.join(", ")}<div className="text-ink-3">{x.funds.join(", ")}</div></td>
-                      <td className="px-3 py-2 text-right tabular" title={won(x.principal)}>{compactWon(x.principal)}원</td>
-                      <td className="px-3 py-2 text-right tabular" title={won(x.interest)}>{compactWon(x.interest)}원</td>
-                      <td className="px-3 py-2 text-right tabular font-semibold">{won(x.total)}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{x.issued
+                      <td className="px-2 py-2 text-ink-2 whitespace-nowrap" title={x.project_type ?? ""}>{typeShort(x.project_type)}</td>
+                      <td className="px-2 py-2 max-w-[180px]" title={`${x.dormitory_name} (${x.school_name})`}>
+                        <div className="font-medium truncate">{shortDorm(x.dormitory_name)}</div>
+                        <div className="text-xs text-ink-3 truncate">{x.school_name}</div></td>
+                      <td className="px-2 py-2 tabular whitespace-nowrap">{x.due_date}</td>
+                      <td className="px-2 py-2 text-xs max-w-[200px]" title={`${x.loans.join("\n")}\n(${x.funds.join(", ")})`}>
+                        <div className="truncate">{x.loans[0]}{x.loans.length > 1 && <span className="ml-1 rounded bg-surface-2 px-1 text-ink-2">외 {x.loans.length - 1}건</span>}</div>
+                        <div className="text-ink-3 truncate">{x.funds.join(", ")}</div></td>
+                      <td className="px-2 py-2 text-right tabular whitespace-nowrap" title={won(x.principal)}>{compactWon(x.principal)}원</td>
+                      <td className="px-2 py-2 text-right tabular whitespace-nowrap" title={won(x.interest)}>{compactWon(x.interest)}원</td>
+                      <td className="px-2 py-2 text-right tabular whitespace-nowrap font-semibold">{won(x.total)}</td>
+                      <td className="px-2 py-2 whitespace-nowrap">{x.issued
                         ? <Badge tone={x.received ? "good" : "warning"}>발송완료{x.received ? "·수신" : "·미수신"}</Badge>
                         : <Badge>미발송</Badge>}</td>
-                      <td className="px-3 py-2 text-right"><Button size="sm" variant={x.issued ? "secondary" : "primary"}
+                      <td className="px-2 py-2 text-right whitespace-nowrap"><Button size="sm" variant={x.issued ? "secondary" : "primary"}
                         onClick={(e) => { e.stopPropagation(); open(); }}>{x.issued ? "다시 보기" : writer ? "안내문 작성" : "보기"}</Button></td>
                     </tr>);
                 })}</tbody>
               </table>
             )}
           </div>
-          <p className="mt-2 text-xs text-ink-3">같은 기숙사·같은 상환예정일의 차입금은 한 안내문으로 묶입니다. 금액은 원리금 테이블 예정액입니다.</p>
+          <p className="mt-2 text-xs text-ink-3">같은 기숙사·같은 상환예정일의 차입금은 한 안내문으로 묶입니다. 금액은 안내문 청구액(이자 차입금별 10원 미만 절사)입니다. 차입금 코드는 첫 건만 보이고, 마우스를 올리면 전체가 보입니다.</p>
         </Card>
       )}
     </div>
@@ -264,7 +271,7 @@ export function NoticeIssuedPage({ me, asOf, remindId }: { me: Me | null; asOf: 
                   <tr key={x.notice_id} className="border-t border-line align-top">
                     <td className="px-3 py-2 tabular whitespace-nowrap">{x.due_date}</td>
                     <td className="px-3 py-2 tabular whitespace-nowrap">{x.payment_deadline}</td>
-                    <td className="px-3 py-2 min-w-[130px]"><span className="font-medium">{x.dormitory_name}</span><div className="text-xs text-ink-3">{x.school_name}</div></td>
+                    <td className="px-3 py-2 max-w-[220px]" title={`${x.dormitory_name} (${x.school_name})`}><div className="font-medium truncate">{x.dormitory_name}</div><div className="text-xs text-ink-3 truncate">{x.school_name}</div></td>
                     <td className="px-3 py-2 min-w-[250px] break-words">{x.title}<Stepper x={x} /></td>
                     <td className="px-3 py-2 text-right tabular whitespace-nowrap">{x.total != null ? won(x.total) : "-"}</td>
                     <td className="px-3 py-2 text-xs text-ink-2 whitespace-nowrap">{fmtDateTime(x.issued_at)}</td>
@@ -398,7 +405,7 @@ export function NoticeReceivedPage({ me, openId }: { me: Me | null; openId?: str
                     <td className="px-3 py-2 tabular whitespace-nowrap">{x.due_date}</td>
                     <td className="px-3 py-2 tabular whitespace-nowrap">{x.payment_deadline}
                       {x.due_soon && <div className="text-[11px] text-critical-ink font-semibold">D-{x.days_left}</div>}</td>
-                    <td className="px-3 py-2 min-w-[120px] font-medium">{x.dormitory_name}</td>
+                    <td className="px-3 py-2 max-w-[220px] font-medium truncate" title={x.dormitory_name}>{x.dormitory_name}</td>
                     <td className="px-3 py-2 min-w-[240px] break-words">
                       <button type="button" className="text-left underline decoration-line hover:decoration-ink" onClick={() => open(x.notice_id)}>{x.title}</button>
                       <Stepper x={x} /></td>

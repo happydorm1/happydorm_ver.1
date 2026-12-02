@@ -166,7 +166,7 @@ def notice_targets(db: Session, user: User, as_of: date, *, date_from: date | No
     """기숙사·상환예정일 단위 발송대상. 기간을 주지 않으면 납부기한 영업일 D-15 이내(오늘~), 주면 상환예정일이 그 기간인 회차."""
     from app.domain.calendar_service import load_holidays
     from app.domain.loan_filters import LoanFilters, filtered_loans
-    from app.domain.schedule_amounts import scheduled_by_due_date
+    from app.domain.schedule_amounts import billed_amounts, scheduled_by_due_date
     from app.domain.version_utils import NoScheduleError, get_current_version, read_cache
     from app.engine.business_day import count_business_days, effective_due_date
 
@@ -195,8 +195,9 @@ def notice_targets(db: Session, user: User, as_of: date, *, date_from: date | No
                     "loans": [], "funds": set(), "principal": 0, "interest": 0, "total": 0})
                 s["loans"].append(loan.loan_code)
                 s["funds"].add(fund.fund_name)
+                b = billed_amounts(m)   # 안내문과 같은 청구액(이자 차입금별 10원 미만 절사)
                 for k in ("principal", "interest", "total"):
-                    s[k] += m[k]
+                    s[k] += b[k]
     docs = _latest_docs(db, {k[0] for k in slots})
     out = []
     for k, s in slots.items():
