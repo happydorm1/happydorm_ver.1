@@ -134,7 +134,7 @@ def test_repayment_notifications_business_days_dedup_and_catchup():
         p = mine[0]["payload"]
         # §32 알림 내용: 기숙사명·차입금·재원·납부일·원금·이자·원리금·잔여원금
         assert p["fund"] == "공공자금관리기금" and p["due_date"] == "2023-05-31" and p["loan_code"]
-        assert p["principal"] == 5_000_000 and p["interest"] == 756_164 and p["total"] == 5_756_164
+        assert p["principal"] == 5_000_000 and p["interest"] == 756_160 and p["total"] == 5_756_160   # 안내 청구액(10원 미만 절사)
         assert p["remaining_principal"] == 95_000_000 and p["dormitory_name"]
         assert "원금 5,000,000원" in mine[0]["body"] and mine[0]["channel"] == "IN_APP"
     assert _inbox(other_spc_h, loan_id) == []                # 다른 SPC 담당자에게는 가지 않는다
@@ -234,11 +234,11 @@ def test_alert_summary_for_dashboard_and_needs_attention():
     up = [i for i in s["repayment_upcoming"]["items"] if i["loan_id"] == loan_id]
     assert len(up) == 1 and up[0]["due_date"] == "2023-05-31"
     assert up[0]["threshold"] == f"D-{current_threshold(date(2023, 5, 31), date(2023, 5, 24), hol)}"
-    assert up[0]["principal"] == 5_000_000 and up[0]["total"] == 5_756_164
+    assert up[0]["principal"] == 5_000_000 and up[0]["total"] == 5_756_160   # 안내 청구액(이자 10원 미만 절사)
 
     # 기한이 지났는데 납부가 없으면 미납
     late = client.get("/api/v1/alerts/summary", params={"as_of": "2023-07-01", "dormitory_id": dorm_id}, headers=h).json()
-    assert late["overdue"]["count"] == 1 and late["overdue"]["amount"] == 5_756_164
+    assert late["overdue"]["count"] == 1 and late["overdue"]["amount"] == 5_756_160
     assert late["overdue"]["items"][0]["status"] == "UNPAID"
 
     # 확인 필요: 공휴일 미등록 연도(이 차입금의 향후 1년 상환일 기준)

@@ -106,7 +106,8 @@ def test_end_to_end_business_flow_section_50():
                                                          "config": {"bank_account": "검증은행 000-00-000000", "account_holder": "검증"}}, headers=h).json()
     notice = client.post(f"/api/v1/dormitories/{dorm}/notices", json={"template_id": tpl["id"], "due_date": "2025-11-30"}, headers=h).json()
     due_row = [r for r in v2["rows"] if r["due_date"] == "2025-11-30"]
-    assert notice["generated_data"]["totals"]["total"] == sum(r["principal_amount"] + r["interest_amount"] + r["unpaid_interest_amount"] for r in due_row)
+    _i = sum(r["interest_amount"] + r["unpaid_interest_amount"] for r in due_row)   # 안내문 이자는 10원 미만 절사
+    assert notice["generated_data"]["totals"]["total"] == sum(r["principal_amount"] for r in due_row) + _i - _i % 10
 
     # 실제 납부(일부) → 예정/실제 비교 → 이력 → 대시보드 반영
     sched = sum(r["principal_amount"] + r["interest_amount"] for r in due_row)
@@ -115,7 +116,7 @@ def test_end_to_end_business_flow_section_50():
     assert pay.status_code == 201
     summ = client.get(f"/api/v1/loans/{loan}/payments/summary", params={"as_of": "2025-12-15"}, headers=h).json()
     row = next(r for r in summ["rows"] if r["due_date"] == "2025-11-30")
-    assert row["status"] == "PARTIAL" and row["outstanding"] == sched - due_row[-1]["principal_amount"]
+    assert row["status"] == "PARTIAL" and row["outstanding"] == sched - due_row[-1]["principal_amount"] - row["interest_cut"]   # 청구액(절사) 기준
     later = client.get("/api/v1/dashboard", params={"as_of": "2025-12-15", "dormitory_id": dorm}, headers=h).json()
     item = next(x for x in later["alerts"]["overdue"]["items"] if x["due_date"] == "2025-11-30")
     assert item["status"] == "PARTIAL" and item["outstanding"] == row["outstanding"]          # 일부납부가 미납 알림·KPI로

@@ -173,7 +173,7 @@ def test_notice_validation_warnings_and_permissions():
 
     _template(h)
     ok = client.get(f"/api/v1/dormitories/{dorm_a}/notices/preview", params={"due_date": "2023-05-31"}, headers=h)
-    assert ok.status_code == 200 and ok.json()["notes"] == []          # IPMT 건이 없으면 비고 없음
+    assert ok.status_code == 200 and not any("IPMT" in n for n in ok.json()["notes"])   # IPMT 건이 없으면 IPMT 비고 없음(절사 비고만 있을 수 있음)
     assert ok.json()["interest_periods"][0]["days"] == 92
 
     # 청구할 상환액이 없는 날짜 / 상환액 없는 기숙사

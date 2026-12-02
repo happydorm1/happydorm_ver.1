@@ -116,3 +116,21 @@ def compare_versions(db: Session, loan_id: uuid.UUID, from_no: int, to_no: int) 
         },
         "changes": changes,
     }
+
+
+# ---------------------------------------------------------------------------------------------
+# 안내문 이자 끝수 절사(2026-12-02 업무기준): 원리금 테이블 금액은 그대로 두고, 안내문(청구)에서만
+# 차입금별·상환일별 이자를 10원 미만 버림. 그 차이(최대 9원)는 미납·회수율 계산에 넣지 않는다.
+NOTICE_INTEREST_UNIT = 10
+
+
+def notice_interest(interest: int) -> int:
+    """안내문에 적는 이자 — 원리금 테이블 이자(차입금·상환일 합계)에서 10원 미만 절사."""
+    return interest - interest % NOTICE_INTEREST_UNIT if interest > 0 else interest
+
+
+def billed_amounts(slot: dict) -> dict:
+    """상환일 슬롯(scheduled_by_due_date) → 안내문 청구액. cut = 절사한 이자(테이블 − 청구)."""
+    bi = notice_interest(slot["interest"])
+    return {"principal": slot["principal"], "interest": bi, "total": slot["principal"] + bi, "cut": slot["interest"] - bi}
+

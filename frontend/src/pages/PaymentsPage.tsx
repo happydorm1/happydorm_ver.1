@@ -75,7 +75,7 @@ function OverdueTab({ asOf, isAdmin }: { asOf: string; isAdmin: boolean }) {
               </tr>
               {open === g.loan_id && g.items.map((x) => (
                 <tr key={x.due_date} className="bg-surface-2 text-xs">
-                  <td className="px-3 py-1 pl-8 tabular">{x.due_date}</td><td className="px-3 py-1 text-right tabular">예정 {won(x.scheduled_total)}</td>
+                  <td className="px-3 py-1 pl-8 tabular">{x.due_date}</td><td className="px-3 py-1 text-right tabular">청구 {won(x.scheduled_total)}</td>
                   <td className="px-3 py-1 tabular">납부 {won(x.paid_total)}</td><td className="px-3 py-1 text-right tabular">{won(x.outstanding)}</td>
                   <td className="px-3 py-1"><Badge tone={PAY_STATUS[x.status]?.tone}>{PAY_STATUS[x.status]?.label ?? x.status}</Badge></td>
                 </tr>))}
@@ -120,28 +120,30 @@ function LoanPaymentDetail({ me, asOf, loanId }: { me: Me | null; asOf: string; 
     <div className="space-y-4">
       {msg && <Notice tone="success" onClose={() => setMsg(null)}>{msg}</Notice>}
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-        {[["기준일까지 예정액", won(t.scheduled_to_date)], ["기준일까지 납부액", won(t.paid_to_date)],
+        {[["기준일까지 청구액(안내문)", won(t.billed_to_date)], ["기준일까지 납부액", won(t.paid_to_date)],
           ["회수율", t.collection_rate == null ? "-" : `${(t.collection_rate * 100).toFixed(2)}%`],
           ["미납", `${t.overdue_count}건 · ${compactWon(t.overdue_amount)}원`]].map(([a, b], i) => (
           <div key={a} className={`bg-surface border rounded-xl px-4 py-3 ${i === 3 && t.overdue_count ? "border-critical" : "border-line"}`}>
             <div className="text-xs text-ink-2">{a}</div><div className="text-lg font-bold tabular">{b}</div>
           </div>))}
       </div>
+      {t.interest_cut_to_date > 0 && <p className="text-xs text-ink-3 -mt-2">※ 안내문은 이자를 차입금별 10원 미만 절사해 청구합니다. 원리금 테이블 대비 절사액 {won(t.interest_cut_to_date)}은 미납·회수율에 넣지 않습니다.</p>}
       {s.unmatched_payments.length > 0 && <Notice tone="error">현재 원리금 테이블 회차와 맞지 않는 납부 {s.unmatched_payments.length}건이 있습니다
         ({s.unmatched_payments.map((u) => `${u.due_date} ${won(u.paid_total)}`).join(", ")}). 이벤트로 상환일이 바뀐 경우입니다 — 아래 납부내역에서 취소 후 맞는 회차로 다시 입력하세요.</Notice>}
       <Card title="상환일별 예정·실제" actions={<label className="flex items-center gap-1.5 text-xs text-ink-2">
         <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />앞으로의 회차 모두 보기</label>}>
         <div className="overflow-x-auto -mx-4">
           <table className="w-full text-sm">
-            <thead><tr className="text-xs text-ink-2 bg-surface-2">{["상환예정일", "납부기한", "예정 원금", "예정 이자", "예정 합계", "납부액", "차액", "상태", "납부일", ""].map((h, i) =>
+            <thead><tr className="text-xs text-ink-2 bg-surface-2">{["상환예정일", "납부기한", "원금", "이자(안내문)", "청구 합계", "납부액", "차액", "상태", "납부일", ""].map((h, i) =>
               <th key={i} className={`px-3 py-2 font-medium whitespace-nowrap ${i >= 2 && i <= 6 ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.due_date} className={`border-t border-line ${r.is_overdue ? "bg-surface-2" : ""}`}>
                 <td className="px-3 py-1.5 tabular whitespace-nowrap">{r.due_date}</td>
                 <td className="px-3 py-1.5 tabular whitespace-nowrap">{r.payment_deadline}{r.payment_deadline !== r.due_date && <span className="text-xs text-ink-3"> (휴일)</span>}</td>
                 <td className="px-3 py-1.5 text-right tabular">{won(r.scheduled_principal)}</td>
-                <td className="px-3 py-1.5 text-right tabular">{won(r.scheduled_interest)}</td>
-                <td className="px-3 py-1.5 text-right tabular font-medium">{won(r.scheduled_total)}</td>
+                <td className="px-3 py-1.5 text-right tabular" title={r.interest_cut ? `원리금 테이블 이자 ${won(r.scheduled_interest)} − 10원 미만 절사 ${won(r.interest_cut)}` : undefined}>
+                  {won(r.billed_interest)}{r.interest_cut > 0 && <div className="text-[11px] text-ink-3">테이블 {won(r.scheduled_interest)}</div>}</td>
+                <td className="px-3 py-1.5 text-right tabular font-medium">{won(r.billed_total)}</td>
                 <td className="px-3 py-1.5 text-right tabular">{r.paid_total ? won(r.paid_total) : ""}</td>
                 <td className={`px-3 py-1.5 text-right tabular ${r.difference < 0 && r.paid_total ? "text-critical-ink" : ""}`}>{r.paid_total ? won(r.difference) : ""}</td>
                 <td className="px-3 py-1.5"><Badge tone={PAY_STATUS[r.status].tone}>{PAY_STATUS[r.status].label}</Badge></td>
@@ -191,7 +193,7 @@ function LoanPaymentDetail({ me, asOf, loanId }: { me: Me | null; asOf: string; 
 
 function PaymentDialog({ row, loanId, onClose, onSaved }: { row: PaymentRow; loanId: string; onClose: () => void; onSaved: (m: string) => void }) {
   const remainP = Math.max(row.scheduled_principal - row.paid_principal, 0);
-  const remainI = Math.max(row.scheduled_interest - row.paid_interest, 0);
+  const remainI = Math.max(row.billed_interest - row.paid_interest, 0);   // 안내문 청구 이자(10원 미만 절사) 기준
   const today = new Date().toISOString().slice(0, 10);
   const [date, setDate] = useState(row.payment_deadline <= today ? row.payment_deadline : today);
   const [pr, setPr] = useState<number | null>(remainP);
@@ -200,7 +202,8 @@ function PaymentDialog({ row, loanId, onClose, onSaved }: { row: PaymentRow; loa
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const total = (pr ?? 0) + (it ?? 0);
-  const after = row.paid_total + total - row.scheduled_total;
+  const paidAfter = row.paid_total + total;
+  const after = paidAfter >= row.billed_total && paidAfter <= row.scheduled_total ? 0 : paidAfter < row.billed_total ? paidAfter - row.billed_total : paidAfter - row.scheduled_total;
   return (
     <Modal title={`납부 입력 — ${row.due_date} 회차`} onClose={onClose} footer={<><Button onClick={onClose}>취소</Button>
       <Button variant="primary" disabled={busy || !date || total <= 0} onClick={() => {
@@ -208,7 +211,7 @@ function PaymentDialog({ row, loanId, onClose, onSaved }: { row: PaymentRow; loa
         api.createPayment(loanId, { due_date: row.due_date, actual_paid_date: date, actual_principal: pr ?? 0, actual_interest: it ?? 0, note: note || null })
           .then(() => onSaved(`${row.due_date} 회차 납부 ${won(total)}을(를) 입력했습니다.`), (e) => { setErr(e.message); setBusy(false); });
       }}>저장</Button></>}>
-      <p className="text-sm text-ink-2">예정 {won(row.scheduled_total)} (원금 {won(row.scheduled_principal)} · 이자 {won(row.scheduled_interest)}) · 납부기한 {row.payment_deadline}
+      <p className="text-sm text-ink-2">청구 {won(row.billed_total)} (원금 {won(row.scheduled_principal)} · 이자 {won(row.billed_interest)}{row.interest_cut > 0 && ` — 테이블 ${won(row.scheduled_interest)}에서 10원 미만 절사`}) · 납부기한 {row.payment_deadline}
         {row.paid_total > 0 && ` · 이미 납부 ${won(row.paid_total)}`}</p>
       <div className="grid gap-3 sm:grid-cols-2 mt-3">
         <Field label="실제 납입일" required><input type="date" className={inputCls} max={today} value={date} onChange={(e) => setDate(e.target.value)} /></Field>

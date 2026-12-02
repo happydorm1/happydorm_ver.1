@@ -32,18 +32,21 @@ def test_scheduled_amounts_and_payment_statuses():
     assert first["scheduled_total"] == 5_000_000 + expected_interest
     assert first["status"] == "UNPAID" and first["is_overdue"] is True  # 기한 경과 + 납부 없음
     assert _row(s, "2023-08-31")["status"] == "PENDING"                 # 아직 기한 전
-    assert s["totals"]["overdue_count"] == 1 and s["totals"]["overdue_amount"] == first["scheduled_total"]
+    # 2026-12-02: 미납액은 안내문 청구액(이자 10원 미만 절사) 기준 — 절사분(최대 9원)은 미납이 아니다
+    billed_i = expected_interest - expected_interest % 10
+    assert first["billed_interest"] == billed_i and first["interest_cut"] == expected_interest % 10
+    assert s["totals"]["overdue_count"] == 1 and s["totals"]["overdue_amount"] == 5_000_000 + billed_i
 
     # 일부납부 → PARTIAL(부족액 표시)
     r = _pay(h, loan_id, "2023-05-31", 5_000_000, 0, paid="2023-06-05")
     assert r.status_code == 201, r.text
     assert r.json()["actual_total"] == 5_000_000
     row = _row(_summary(h, loan_id, "2023-07-01"), "2023-05-31")
-    assert row["status"] == "PARTIAL" and row["outstanding"] == expected_interest
-    assert row["difference"] == -expected_interest and row["is_overdue"] is True
+    assert row["status"] == "PARTIAL" and row["outstanding"] == billed_i
+    assert row["difference"] == -billed_i and row["is_overdue"] is True
 
-    # 나머지를 추가 납부(분할납부) → PAID, 2건 누적, 지연일수 기록
-    assert _pay(h, loan_id, "2023-05-31", 0, expected_interest, paid="2023-06-09").status_code == 201
+    # 나머지(안내문 청구 이자)를 추가 납부(분할납부) → PAID, 2건 누적, 지연일수 기록
+    assert _pay(h, loan_id, "2023-05-31", 0, billed_i, paid="2023-06-09").status_code == 201
     row = _row(_summary(h, loan_id, "2023-07-01"), "2023-05-31")
     assert row["status"] == "PAID" and row["payment_count"] == 2 and row["outstanding"] == 0
     assert row["is_overdue"] is False and row["days_after_due"] == 9    # 6/9 - 5/31
@@ -57,10 +60,30 @@ def test_scheduled_amounts_and_payment_statuses():
     assert s["totals"]["collection_rate"] is not None and 0 < s["totals"]["collection_rate"] <= 1
 
 
+def test_notice_interest_cut_is_not_counted_as_unpaid():
+    """안내문 이자는 10원 미만 절사 — 원리금 테이블은 그대로, 절사분은 미납·회수율에 넣지 않는다.
+    예전처럼 원 단위까지 낸 납부도 완납(초과납부 아님)."""
+    h = admin_headers()
+    loan_id, _, _ = make_loan(h)
+    s = _summary(h, loan_id, "2023-07-01")
+    r1 = _row(s, "2023-05-31")
+    assert r1["interest_cut"] > 0 and r1["billed_total"] == r1["scheduled_total"] - r1["interest_cut"]
+    assert _pay(h, loan_id, "2023-05-31", 5_000_000, r1["billed_interest"], paid="2023-05-31").status_code == 201
+    s = _summary(h, loan_id, "2023-07-01")
+    r1 = _row(s, "2023-05-31")
+    assert r1["status"] == "PAID" and r1["outstanding"] == 0 and r1["difference"] == 0
+    assert s["totals"]["collection_rate"] == 1.0 and s["totals"]["overdue_count"] == 0
+    assert s["totals"]["interest_cut_to_date"] == r1["interest_cut"]
+    # 원 단위까지 낸 경우(예전 안내문)도 완납
+    r2 = _row(s, "2023-08-31")
+    assert _pay(h, loan_id, "2023-08-31", 5_000_000, r2["scheduled_interest"], paid="2023-08-31").status_code == 201
+    assert _row(_summary(h, loan_id, "2023-09-30"), "2023-08-31")["status"] == "PAID"
+
+
 def test_cancel_payment_keeps_history_and_reverts_status():
     h = admin_headers()
     loan_id, _, _ = make_loan(h)
-    r = _pay(h, loan_id, "2023-05-31", 5_000_000, 756_164, paid="2023-05-31")
+    r = _pay(h, loan_id, "2023-05-31", 5_000_000, 756_164, paid="2023-05-31")   # 테이블 금액(원 단위)으로 내도 완납
     assert r.status_code == 201
     pid = r.json()["id"]
     assert _row(_summary(h, loan_id, "2023-07-01"), "2023-05-31")["status"] == "PAID"

@@ -349,3 +349,24 @@ def test_assign_learns_customer_key_for_next_time():
     _, dorm2, _, _, _ = _setup(h, 100_000_000 + random.randint(1, 9_999) * 1_000)
     bad = client.put(f"/api/v1/deposits/dorm-idents/{dorm2}", json={"customer_key": ck}, headers=h)
     assert bad.status_code == 422 and "이미 등록" in bad.text
+
+
+def test_notice_interest_cut_to_ten_won_and_deposit_completes_without_shortfall():
+    """2026-12-02: 안내문 이자는 차입금별 10원 미만 절사. 원리금 테이블은 그대로, 절사분은 미납·회수율에 넣지 않는다."""
+    h = admin_headers()
+    for _ in range(20):   # 절사분이 생기는 금액이 나올 때까지(이자 1의 자리가 0이 아닌 경우)
+        loan_id, dorm, _, n, dname = _setup(h, 100_000_000 + random.randint(1, 9_999) * 1_000)
+        line = n["generated_data"]["payments"][0]
+        if line["schedule_interest"] % 10:
+            break
+    sched = client.get(f"/api/v1/loans/{loan_id}/schedule", headers=h).json()["rows"]
+    table_i = sum(r["interest_amount"] + r["unpaid_interest_amount"] for r in sched if r["due_date"] == n["due_date"])
+    assert line["schedule_interest"] == table_i and line["interest"] == table_i - table_i % 10
+    t = n["generated_data"]["totals"]
+    assert t["interest_cut"] == table_i % 10 and t["total"] == line["principal"] + line["interest"]
+    assert any("10원 미만" in x for x in n["generated_data"]["notes"])
+    # 안내문 금액대로 입금 → 자동 승인 → 완납(절사분 미납 아님), 회수율 100%
+    res = _dep(h, depositor=f"{dname}(주)", amount=t["total"])
+    assert res["auto_completed"] == 1
+    row = _paid(h, loan_id, n["due_date"])
+    assert row["status"] == "PAID" and row["outstanding"] == 0 and row["interest_cut"] == table_i % 10

@@ -122,7 +122,7 @@ def list_overdue(as_of: date | None = None, db: Session = Depends(get_db), curre
         for r in summary["rows"]:
             if r["is_overdue"]:
                 items.append({"loan_id": loan.id, "loan_code": loan.loan_code, "dormitory_name": dorm.dormitory_name,
-                              "due_date": r["due_date"], "scheduled_total": r["scheduled_total"],
+                              "due_date": r["due_date"], "scheduled_total": r["billed_total"],
                               "paid_total": r["paid_total"], "outstanding": r["outstanding"], "status": r["status"]})
     items.sort(key=lambda x: (x["due_date"], x["loan_code"]))
     stale = []

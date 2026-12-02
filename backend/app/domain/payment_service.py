@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.domain.audit import record_audit
 from app.domain.calendar_service import load_holidays
-from app.domain.schedule_amounts import scheduled_by_due_date
+from app.domain.schedule_amounts import billed_amounts, scheduled_by_due_date
 from app.domain.version_utils import NoScheduleError, get_current_version
 from app.engine.business_day import effective_due_date
 from app.models.loan import Loan
@@ -96,9 +96,11 @@ def payment_summary(db: Session, loan: Loan, as_of: date, holidays: set[date] | 
     rows = []
     for d in sorted(scheduled):
         s = scheduled[d]
+        b = billed_amounts(s)   # 안내문 청구액(이자 10원 미만 절사) — 절사분은 미납으로 보지 않는다
         pd_ = paid.get(d)
         paid_total = (pd_["principal"] + pd_["interest"]) if pd_ else 0
-        diff = paid_total - s["total"]
+        # 청구액 이상 ~ 테이블 금액 이하면 완납(예전 안내문처럼 원 단위까지 낸 경우도 완납)
+        diff = 0 if b["total"] <= paid_total <= s["total"] else (paid_total - b["total"] if paid_total < b["total"] else paid_total - s["total"])
         deadline = effective_due_date(d, holidays)   # 휴일 상환일은 다음 영업일이 납부기한(확정 업무기준)
         overdue_base = deadline < as_of
         if paid_total == 0:
@@ -109,11 +111,12 @@ def payment_summary(db: Session, loan: Loan, as_of: date, holidays: set[date] | 
             status = "OVERPAID"
         else:
             status = "PARTIAL"
-        outstanding = max(s["total"] - paid_total, 0)
+        outstanding = max(b["total"] - paid_total, 0)
         last_paid = pd_["last_paid"] if pd_ else None
         rows.append({
             "due_date": d, "payment_deadline": deadline,
             "scheduled_principal": s["principal"], "scheduled_interest": s["interest"], "scheduled_total": s["total"],
+            "billed_interest": b["interest"], "billed_total": b["total"], "interest_cut": b["cut"],
             "paid_principal": pd_["principal"] if pd_ else 0, "paid_interest": pd_["interest"] if pd_ else 0,
             "paid_total": paid_total, "difference": diff, "outstanding": outstanding,
             "status": status, "is_overdue": overdue_base and outstanding > 0,
@@ -127,13 +130,15 @@ def payment_summary(db: Session, loan: Loan, as_of: date, holidays: set[date] | 
     ]
     due_rows = [r for r in rows if r["due_date"] <= as_of]
     sched_due = sum(r["scheduled_total"] for r in due_rows)
-    paid_due = sum(min(r["paid_total"], r["scheduled_total"]) for r in due_rows)
+    billed_due = sum(r["billed_total"] for r in due_rows)
+    paid_due = sum(min(r["paid_total"], r["billed_total"]) for r in due_rows)   # 회수율은 청구액 기준(절사분 제외)
     overdue = [r for r in rows if r["is_overdue"]]
     return {
         "loan_id": loan.id, "loan_code": loan.loan_code, "as_of": as_of,
         "totals": {
-            "scheduled_to_date": sched_due, "paid_to_date": paid_due,
-            "collection_rate": round(paid_due / sched_due, 4) if sched_due else None,
+            "scheduled_to_date": sched_due, "billed_to_date": billed_due, "interest_cut_to_date": sched_due - billed_due,
+            "paid_to_date": paid_due,
+            "collection_rate": round(paid_due / billed_due, 4) if billed_due else None,
             "overdue_count": len(overdue), "overdue_amount": sum(r["outstanding"] for r in overdue),
         },
         "rows": rows,

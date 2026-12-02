@@ -391,7 +391,7 @@ def notice_checks(db: Session, deps: list[BankDeposit], doc: GeneratedDocument) 
             sched = scheduled_by_due_date(db, get_current_version(db, loan_id)).get(doc.due_date)
         except NoScheduleError:
             sched = None
-        if sched is None or sched["principal"] != line["principal"] or sched["interest"] != line["interest"]:
+        if sched is None or sched["principal"] != line["principal"] or sched["interest"] != line.get("schedule_interest", line["interest"]):
             if "SCHEDULE_CHANGED" not in reasons:
                 reasons.append("SCHEDULE_CHANGED")
     return reasons

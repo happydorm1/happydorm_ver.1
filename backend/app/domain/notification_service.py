@@ -22,6 +22,7 @@ from app.domain.loan_filters import status_condition
 from app.domain.calendar_service import load_holidays
 from app.domain.rate_service import rate_history
 from app.domain.payment_service import PaymentError, payment_summary
+from app.domain.schedule_amounts import billed_amounts
 from app.domain.schedule_amounts import scheduled_by_due_date
 from app.domain.version_utils import NoScheduleError, get_current_version
 from app.engine.business_day import (
@@ -200,7 +201,7 @@ def scan_notifications(db: Session, as_of: date, *, dormitory_id: uuid.UUID | No
                 ]
                 if any(s <= n for s in sent_ns):
                     continue
-                m = amounts[due]
+                m = billed_amounts(amounts[due])   # 안내문과 같은 청구액(이자 10원 미만 절사)
                 remaining = last_balance[due]
                 outstanding = row["outstanding"]
                 payload = {

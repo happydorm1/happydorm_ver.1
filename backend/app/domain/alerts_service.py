@@ -81,7 +81,7 @@ def _build(db: Session, rows, as_of: date) -> dict:
         if summary:
             for row in summary["rows"]:
                 if row["is_overdue"]:
-                    overdue.append({**base, "due_date": row["due_date"], "scheduled_total": row["scheduled_total"],
+                    overdue.append({**base, "due_date": row["due_date"], "scheduled_total": row["billed_total"],
                                     "paid_total": row["paid_total"], "outstanding": row["outstanding"], "status": row["status"]})
                 elif (row["payment_deadline"] >= as_of and row["status"] not in ("PAID", "OVERPAID")
                       and (row["payment_deadline"] - as_of).days <= 45):   # D-15 영업일은 달력으로 45일을 넘지 않음(계산 생략)
@@ -90,8 +90,8 @@ def _build(db: Session, rows, as_of: date) -> dict:
                         upcoming.append({**base, "due_date": row["due_date"], "threshold": f"D-{n}", "threshold_n": n,
                                          "payment_deadline": row["payment_deadline"],
                                          "alert_date": subtract_business_days(row["payment_deadline"], n, holidays),
-                                         "principal": row["scheduled_principal"], "interest": row["scheduled_interest"],
-                                         "total": row["scheduled_total"], "outstanding": row["outstanding"]})
+                                         "principal": row["scheduled_principal"], "interest": row["billed_interest"],
+                                         "total": row["billed_total"], "outstanding": row["outstanding"]})
 
         partial_refi = loan.id in partial_refi_ids
         pending = pending_by_loan.get(loan.id, [])

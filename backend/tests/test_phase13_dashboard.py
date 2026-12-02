@@ -60,7 +60,7 @@ def test_overdue_and_rate_change_kpis_follow_alert_rules():
     assert k["overdue_count"] == 1                                         # 2023-05-31분 미납
     rows = _schedule_rows(h, a)
     first = sum(r["principal_amount"] + r["interest_amount"] for r in rows if r["due_date"] == "2023-05-31")
-    assert k["overdue_amount"] == first
+    assert k["overdue_amount"] == first - first % 10   # 미납액은 안내 청구액 기준(이자 10원 미만 절사, 원금은 만원 단위)
 
 
 def test_filters_by_fund_rate_type_status_school_events_and_rate_change():

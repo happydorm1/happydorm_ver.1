@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.crypto import protect_account, reveal_account
 from app.domain.audit import record_audit
 from app.domain.calendar_service import load_holidays, years_without_holidays
-from app.domain.schedule_amounts import scheduled_by_due_date
+from app.domain.schedule_amounts import notice_interest, scheduled_by_due_date
 from app.models.schedule import RowType
 from app.domain.version_utils import NoScheduleError, get_current_version
 from app.engine.business_day import effective_due_date, is_business_day, non_business_reason
@@ -27,6 +27,7 @@ from app.models.organization import Dormitory, User, UserRole
 from app.models.reference import Code, Fund, InterestMethod
 
 IPMT_NOTE = "초록 음영표시한 융자 건의 경우, IPMT함수를 적용해 이자 산출함"
+CUT_NOTE = "이자는 차입금별로 10원 미만을 절사하여 안내함"
 DAY_COUNT_NOTE = "초일 산입, 말일 불산입"
 
 
@@ -105,6 +106,15 @@ def build_notice_data(
     if dormitory.bank_account and dormitory.account_holder:   # 기숙사별 입금계좌가 있으면 그것을 쓴다(Phase 21)
         cfg.update(reveal_account({"bank_account": dormitory.bank_account}) | {"account_holder": dormitory.account_holder},
                    account_source="DORMITORY")
+    elif dormitory.bank_virtual_account:
+        # 2026-12-01: 가상계좌만 등록(입금 식별정보·기숙사 등록·이관 때 예금주를 비운 경우)해도 안내문에 그 가상계좌를 쓴다.
+        # 예금주는 기숙사에 적힌 값, 없으면 양식의 공통 예금주(가상계좌는 재단 명의라 공통 예금주와 같음)
+        from app.core.crypto import decrypt_str
+        va = decrypt_str(dormitory.bank_virtual_account)
+        holder = dormitory.account_holder or cfg.get("account_holder")
+        if va and holder:
+            cfg.update(bank_account=f"{dormitory.bank_name or ''} {va}".strip(), account_holder=holder,
+                       account_source="DORMITORY")
     if account_override and any(account_override.values()):
         cfg["account_source"] = "OVERRIDE"
     if account_override:
@@ -135,6 +145,12 @@ def build_notice_data(
     title = f"{dormitory.dormitory_name} '{due_date.year % 100:02d}년 {quarter}분기 원리금 계산내역"
 
     notes = [IPMT_NOTE] if any(i["ipmt"] for i in items) else []
+    # 안내문 이자는 10원 미만 절사(원리금 테이블은 그대로 — 차이는 미납·회수율에 넣지 않음)
+    for i in items:
+        i["schedule_interest"] = i["interest"]
+        i["interest"] = notice_interest(i["interest"])
+    if any(i["schedule_interest"] != i["interest"] for i in items):
+        notes.append(CUT_NOTE)
 
     def line(it):
         return it["label"]
@@ -160,7 +176,8 @@ def build_notice_data(
         ],
         "payments": [
             {"label": line(i), "balance_before": i["balance_before"], "rate": i["rate"], "principal": i["principal"],
-             "interest": i["interest"], "total": i["principal"] + i["interest"], "ipmt": i["ipmt"]}
+             "interest": i["interest"], "total": i["principal"] + i["interest"], "ipmt": i["ipmt"],
+             "schedule_interest": i["schedule_interest"]}
             for i in items
         ],
         "totals": {
@@ -168,6 +185,7 @@ def build_notice_data(
             "principal": sum(i["principal"] for i in items),
             "interest": sum(i["interest"] for i in items),
             "total": sum(i["principal"] + i["interest"] for i in items),
+            "interest_cut": sum(i["schedule_interest"] - i["interest"] for i in items),   # 원리금 테이블 대비 절사액
         },
         "notes": notes,
         "warnings": warnings,

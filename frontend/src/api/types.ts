@@ -194,13 +194,14 @@ export interface EventRequestItem {
 }
 export interface PaymentRow {
   due_date: string; payment_deadline: string; scheduled_principal: number; scheduled_interest: number; scheduled_total: number;
+  billed_interest: number; billed_total: number; interest_cut: number;   // 안내문 청구액(이자 10원 미만 절사)
   paid_principal: number; paid_interest: number; paid_total: number; difference: number; outstanding: number;
   status: "PAID" | "OVERPAID" | "PARTIAL" | "UNPAID" | "PENDING"; is_overdue: boolean; payment_count: number;
   last_paid_date: string | null; days_after_due: number | null;
 }
 export interface PaymentSummary {
   loan_id: Id; loan_code: string; as_of: string;
-  totals: { scheduled_to_date: number; paid_to_date: number; collection_rate: number | null; overdue_count: number; overdue_amount: number };
+  totals: { scheduled_to_date: number; billed_to_date: number; interest_cut_to_date: number; paid_to_date: number; collection_rate: number | null; overdue_count: number; overdue_amount: number };
   rows: PaymentRow[]; unmatched_payments: { due_date: string; paid_total: number }[];
 }
 export interface Payment {
@@ -316,7 +317,7 @@ export type NoticeStatus =
   | { scope: "NONE" };
 
 // ---------- Phase 21: 기숙사 입금계좌 · 안내문 발송대상/발송완료 ----------
-export interface DormAccount { dormitory_id: Id; bank_account: string | null; account_holder: string | null; uses_common: boolean }
+export interface DormAccount { dormitory_id: Id; bank_account: string | null; account_holder: string | null; uses_common: boolean; virtual_account?: string | null }
 export interface NoticeTarget {
   dormitory_id: Id; dormitory_name: string; school_name: string; project_type: string | null; due_date: string;
   payment_deadline: string; business_days_left: number | null; loans: string[]; funds: string[];
